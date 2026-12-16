@@ -1,8 +1,7 @@
 "use client"
 
-import React from "react"
-import { SpaceLab as SpaceLab3D } from "./space-lab-3d"
+import { SolarSystemLab } from "./space/solar-system-lab"
 
 export function SpaceLab() {
-  return <SpaceLab3D />
+  return <SolarSystemLab />
 }
