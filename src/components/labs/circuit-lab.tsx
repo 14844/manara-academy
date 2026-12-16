@@ -1,8 +1,7 @@
 "use client"
 
-import React from "react"
-import { CircuitLab as CircuitLab3D } from "./circuit-lab-3d"
+import { PhysicsLab } from "./phys/phys-lab"
 
 export function CircuitLab() {
-  return <CircuitLab3D />
+  return <PhysicsLab />
 }

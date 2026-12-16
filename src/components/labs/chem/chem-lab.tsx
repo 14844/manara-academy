@@ -709,7 +709,7 @@ function AmountDialog({ id, amount, goggles, onChange, onCancel, onConfirm }: { 
 }
 
 // ---------------- touch joystick ----------------
-function TouchControls({ input, onAction }: { input: React.MutableRefObject<InputState>; onAction: () => void }) {
+export function TouchControls({ input, onAction }: { input: React.MutableRefObject<InputState>; onAction: () => void }) {
     const base = useRef<HTMLDivElement>(null)
     const [knob, setKnob] = useState({ x: 0, y: 0 })
     const active = useRef<number | null>(null)

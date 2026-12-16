@@ -4,10 +4,10 @@ import { useEffect, useMemo } from "react"
 import * as THREE from "three"
 import { HAZARD_AR, REAGENTS, type Reagent, type ShelfId } from "./chemistry"
 
-const FONT = "Tahoma, 'Segoe UI', Arial, sans-serif"
+export const FONT = "Tahoma, 'Segoe UI', Arial, sans-serif"
 
 // ---------------- canvas textures ----------------
-function canvasTex(w: number, h: number, draw: (ctx: CanvasRenderingContext2D) => void) {
+export function canvasTex(w: number, h: number, draw: (ctx: CanvasRenderingContext2D) => void) {
     const c = document.createElement("canvas")
     c.width = w
     c.height = h
@@ -19,7 +19,7 @@ function canvasTex(w: number, h: number, draw: (ctx: CanvasRenderingContext2D) =
     return t
 }
 
-function fitText(ctx: CanvasRenderingContext2D, text: string, size: number, maxW: number, weight = "bold") {
+export function fitText(ctx: CanvasRenderingContext2D, text: string, size: number, maxW: number, weight = "bold") {
     let s = size
     do {
         ctx.font = `${weight} ${s}px ${FONT}`
@@ -85,7 +85,7 @@ function signTexture(text: string, bg: string) {
     })
 }
 
-function Sign({ text, bg, position, rotation, width = 1.6 }: { text: string; bg: string; position: [number, number, number]; rotation?: [number, number, number]; width?: number }) {
+export function Sign({ text, bg, position, rotation, width = 1.6 }: { text: string; bg: string; position: [number, number, number]; rotation?: [number, number, number]; width?: number }) {
     const tex = useMemo(() => signTexture(text, bg), [text, bg])
     useEffect(() => () => tex.dispose(), [tex])
     return (

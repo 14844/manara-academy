@@ -510,26 +510,36 @@ function HeldItem({ held, sim, splint }: { held: Held; sim: LabSim; splint: Spli
 const EYE = 1.65
 const RADIUS = 0.3
 
-function collides(x: number, z: number) {
-    if (Math.abs(x) > ROOM.x - RADIUS || Math.abs(z) > ROOM.z - RADIUS) return true
-    for (const [a, b, c, d] of OBSTACLES) if (x > a - RADIUS && x < b + RADIUS && z > c - RADIUS && z < d + RADIUS) return true
+type Box = [number, number, number, number]
+
+function collides(x: number, z: number, room: { x: number; z: number }, obstacles: Box[]) {
+    if (Math.abs(x) > room.x - RADIUS || Math.abs(z) > room.z - RADIUS) return true
+    for (const [a, b, c, d] of obstacles) if (x > a - RADIUS && x < b + RADIUS && z > c - RADIUS && z < d + RADIUS) return true
     return false
 }
 
-function Player({ paused, input, onHover, onInteract, onPutBack }: Pick<SceneProps, "paused" | "input" | "onHover" | "onInteract" | "onPutBack">) {
+export type PlayerProps = Pick<SceneProps, "paused" | "input" | "onHover" | "onInteract" | "onPutBack"> & {
+    room?: { x: number; z: number }
+    obstacles?: Box[]
+    start?: [number, number, number, number] // x, z, yaw, pitch
+    reach?: number
+}
+
+/** First-person walker shared by the 3D labs (WASD / drag-look / pointer lock / touch). */
+export function Player({ paused, input, onHover, onInteract, onPutBack, room = ROOM, obstacles = OBSTACLES, start = [0, 1.55, 0, -0.5], reach = 2.8 }: PlayerProps) {
     const { camera, gl, scene } = useThree()
-    const pos = useRef(new THREE.Vector3(0, EYE, 1.55))
-    const yaw = useRef(0)
-    const pitch = useRef(-0.5)
+    const pos = useRef(new THREE.Vector3(start[0], EYE, start[1]))
+    const yaw = useRef(start[2])
+    const pitch = useRef(start[3])
     const keys = useRef(new Set<string>())
     const mouse = useRef<{ x: number; y: number } | null>(null)
     const zoom = useRef(false)
     const ray = useMemo(() => {
         const r = new THREE.Raycaster()
         r.layers.set(0)
-        r.far = 2.8
+        r.far = reach
         return r
-    }, [])
+    }, [reach])
     const lastHover = useRef<string | null>(null)
     const hoverTimer = useRef(0)
     const bob = useRef(0)
@@ -539,8 +549,7 @@ function Player({ paused, input, onHover, onInteract, onPutBack }: Pick<ScenePro
     cb.current = { onHover, onInteract, onPutBack }
 
     useEffect(() => {
-        camera.layers.enable(FX_LAYER)
-    }, [camera])
+        camera.layers.enable(FX_LAYER)    }, [camera])
 
     const pick = (ndc: THREE.Vector2) => {
         ray.setFromCamera(ndc, camera)
@@ -708,8 +717,8 @@ function Player({ paused, input, onHover, onInteract, onPutBack }: Pick<ScenePro
             const dx = (-sin * fz + cos * fx) * speed * dt
             const dz = (-cos * fz - sin * fx) * speed * dt
             const p = pos.current
-            if (!collides(p.x + dx, p.z)) p.x += dx
-            if (!collides(p.x, p.z + dz)) p.z += dz
+            if (!collides(p.x + dx, p.z, room, obstacles)) p.x += dx
+            if (!collides(p.x, p.z + dz, room, obstacles)) p.z += dz
             bob.current += dt * speed * 4
         }
         const shake = input.current.shake
