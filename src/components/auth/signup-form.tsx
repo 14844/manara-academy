@@ -535,7 +535,7 @@ export function SignupForm({ onSuccess, studentOnly }: { onSuccess?: () => void;
                                         <FormLabel className="text-xs font-bold">المرحلة الدراسية</FormLabel>
                                         <Select onValueChange={field.onChange} defaultValue={field.value}>
                                             <FormControl>
-                                                <SelectTrigger className="h-10 rounded-xl text-xs sm:text-sm">
+                                                <SelectTrigger className="h-10 w-full rounded-xl text-xs sm:text-sm">
                                                     <SelectValue placeholder="اختر مرحلتك الدراسية" />
                                                 </SelectTrigger>
                                             </FormControl>
@@ -585,7 +585,7 @@ export function SignupForm({ onSuccess, studentOnly }: { onSuccess?: () => void;
                                         <FormLabel className="text-xs font-bold">المادة اللي بتدرّسها</FormLabel>
                                         <Select onValueChange={field.onChange} value={field.value}>
                                             <FormControl>
-                                                <SelectTrigger className="h-10 rounded-xl text-xs sm:text-sm">
+                                                <SelectTrigger className="h-10 w-full rounded-xl text-xs sm:text-sm">
                                                     <SelectValue placeholder="اختار المادة" />
                                                 </SelectTrigger>
                                             </FormControl>
@@ -714,7 +714,7 @@ export function SignupForm({ onSuccess, studentOnly }: { onSuccess?: () => void;
                                 <FormLabel className="text-xs font-bold">المحافظة</FormLabel>
                                 <Select onValueChange={field.onChange} value={field.value}>
                                     <FormControl>
-                                        <SelectTrigger className="h-10 rounded-xl text-xs sm:text-sm">
+                                        <SelectTrigger className="h-10 w-full rounded-xl text-xs sm:text-sm">
                                             <SelectValue placeholder="اختار محافظتك" />
                                         </SelectTrigger>
                                     </FormControl>
