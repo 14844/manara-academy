@@ -420,7 +420,7 @@ export default function ManageCoursePage() {
                                                                         إدارة أسئلة الواجب
                                                                     </Button>
                                                                 </DialogTrigger>
-                                                                <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
+                                                                <DialogContent dir="rtl" className="sm:max-w-4xl w-[calc(100%-1.5rem)] max-h-[92vh] overflow-y-auto overflow-x-hidden p-5 md:p-7 font-arabic">
                                                                     <DialogHeader>
                                                                         <DialogTitle>منشئ الواجب - {item.title}</DialogTitle>
                                                                     </DialogHeader>
@@ -474,7 +474,7 @@ export default function ManageCoursePage() {
                                                                     إدارة أسئلة الاختبار
                                                                 </Button>
                                                             </DialogTrigger>
-                                                            <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
+                                                            <DialogContent dir="rtl" className="sm:max-w-4xl w-[calc(100%-1.5rem)] max-h-[92vh] overflow-y-auto overflow-x-hidden p-5 md:p-7 font-arabic">
                                                                 <DialogHeader>
                                                                     <DialogTitle>منشئ الاختبار - {item.title}</DialogTitle>
                                                                 </DialogHeader>

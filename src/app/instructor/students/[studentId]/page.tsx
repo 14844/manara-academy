@@ -529,7 +529,7 @@ export default function StudentProfilePage() {
                                                             )}
                                                         </div>
                                                         {(sub.attempt || 1) === latestAttempt.get(`${sub.course_id}_${sub.lesson_id}`) && sub.lesson_id && (
-                                                            <Button size="sm" variant="outline" className="h-7 mt-2 text-xs gap-1" onClick={() => setRetakeFor(sub)}>
+                                                            <Button size="sm" className="h-8 mt-2 text-xs font-bold gap-1 bg-violet-600 hover:bg-violet-700 text-white shadow-sm" onClick={() => setRetakeFor(sub)}>
                                                                 ↻ اسمحله يعيد الامتحان
                                                             </Button>
                                                         )}
