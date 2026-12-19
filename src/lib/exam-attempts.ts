@@ -3,7 +3,21 @@ import { logServerActivity } from "@/lib/server-activity-logger";
 
 /** Server-side exam attempts: the clock, the answers and the device lock all live here, never on the client. */
 
-export const MAX_ATTEMPTS = 3;
+/** A student gets one attempt; every extra attempt must be granted by the course instructor (or admin). */
+export const BASE_ATTEMPTS = 1;
+/** hard ceiling on attempts per exam, grants included */
+export const MAX_ATTEMPTS = 6;
+
+export type RetakeGrant = { by: string; by_name: string; reason: string; at: number };
+export const retakeRef = (uid: string, lessonId: string) => adminDb.collection("exam_retakes").doc(`${uid}_${lessonId}`);
+export const allowedFrom = (d: { grants?: RetakeGrant[] } | undefined) => Math.min(MAX_ATTEMPTS, BASE_ATTEMPTS + (d?.grants?.length || 0));
+
+export async function attemptsInfo(uid: string, courseId: string, lessonId: string) {
+    const [used, r] = await Promise.all([countSubmissions(uid, courseId, lessonId), retakeRef(uid, lessonId).get()]);
+    const grants = ((r.exists ? r.data()?.grants : null) || []) as RetakeGrant[];
+    const allowed = allowedFrom({ grants });
+    return { used, allowed, canStart: used < allowed, grant: used >= BASE_ATTEMPTS && used < allowed ? grants[used - BASE_ATTEMPTS] || null : null };
+}
 export const MAX_TAB_SWITCHES = 3;
 /** network grace after the deadline for the last autosave / submit */
 export const GRACE_MS = 20_000;
@@ -111,9 +125,12 @@ export async function finalizeAttempt(uid: string, lessonId: string, reason: "su
         }
         const score = essay ? (mcqT > 0 ? Math.round((mcqE / mcqT) * 100) : 100) : full > 0 ? Math.round((earned / full) * 100) : 0;
 
-        const subRefs = [1, 2, 3].map((n) => adminDb.collection("submissions").doc(`${uid}_${lessonId}_${n}`));
-        const subSnaps = await Promise.all(subRefs.map((r) => t.get(r)));
-        const idx = subSnaps.findIndex((s) => !s.exists);
+        const subRefs = Array.from({ length: MAX_ATTEMPTS }, (_, i) => adminDb.collection("submissions").doc(`${uid}_${lessonId}_${i + 1}`));
+        const [subSnaps, rSnap] = await Promise.all([Promise.all(subRefs.map((r) => t.get(r))), t.get(retakeRef(uid, lessonId))]);
+        const grants = ((rSnap.exists ? rSnap.data()?.grants : null) || []) as RetakeGrant[];
+        const found = subSnaps.findIndex((s) => !s.exists);
+        const idx = found !== -1 && found < allowedFrom({ grants }) ? found : -1;
+        const grant = idx >= BASE_ATTEMPTS ? grants[idx - BASE_ATTEMPTS] || null : null;
         const nowIso = new Date().toISOString();
         if (idx === -1) {
             t.update(ref, { status: "submitted", submitted_at: Date.now(), end_reason: "max_attempts" });
@@ -127,6 +144,7 @@ export async function finalizeAttempt(uid: string, lessonId: string, reason: "su
             instructor_id: a.instructor_id,
             lesson_id: lessonId,
             attempt: idx + 1,
+            retake: grant ? { granted_by: grant.by, granted_by_name: grant.by_name, reason: grant.reason, granted_at: grant.at } : null,
             type: a.type || "exam",
             score,
             answers,
@@ -149,7 +167,7 @@ export async function finalizeAttempt(uid: string, lessonId: string, reason: "su
             action: "exam_submitted",
             category: "course",
             title: "تسليم اختبار",
-            description: `قام ${result.a.student_name} بتسليم ${result.a.type === "assignment" ? "واجب" : "اختبار"} (المحاولة ${result.attempt} من ${MAX_ATTEMPTS}) — الدرجة ${result.score}%${reasonAr}${result.suspicious && Object.keys(result.suspicious).length ? " ⚠️ مشتبه في لصق إجابات مقالية" : ""}`,
+            description: `قام ${result.a.student_name} بتسليم ${result.a.type === "assignment" ? "واجب" : "اختبار"} (المحاولة رقم ${result.attempt}${result.attempt > 1 ? " بإذن المدرس" : ""}) — الدرجة ${result.score}%${reasonAr}${result.suspicious && Object.keys(result.suspicious).length ? " ⚠️ مشتبه في لصق إجابات مقالية" : ""}`,
             status: "success",
             user_id: uid,
             user_name: result.a.student_name,

@@ -373,17 +373,31 @@ export function ExamRunner({ courseId, lessonId, title, description, duration, q
                             </DialogTitle>
                             <DialogDescription>اقرا الإرشادات كويس، لأن الامتحان أول ما يبدأ الوقت مش هيقف.</DialogDescription>
                         </DialogHeader>
-                        <ul className="space-y-2 text-sm leading-relaxed list-disc pr-5">
-                            <li>
-                                مدة الامتحان <b>{duration} دقيقة</b> وفيه <b>{questions.length} سؤال</b>. الوقت بيبدأ أول ما تدوس "ابدأ" ومش بيقف حتى لو قفلت الصفحة أو النت فصل.
-                            </li>
-                            <li>إجاباتك بتتحفظ أول بأول. لو حصل أي مشكلة افتح من نفس الجهاز أو من جهاز تاني وكمّل من مكانك.</li>
-                            <li>الامتحان مينفعش يتفتح على جهازين في نفس الوقت.</li>
-                            <li className="text-red-700 font-bold">الغش ممنوع. لو خرجت من صفحة الامتحان أو فتحت تاب تانية ليك 3 محاولات بس، وفي التالتة الامتحان هيتقفل ويتسلّم لوحده.</li>
-                            <li className="text-red-700 font-bold">في الأسئلة المقالية النسخ واللصق ممنوع. لازم تكتب الإجابة بنفسك، وأي إجابة متلصقة بتتكشف وبتظهر للمدرس.</li>
-                            <li>لما الوقت يخلص الامتحان بيتسلّم تلقائياً بالإجابات المحفوظة.</li>
-                            <li>تقدر تتنقل بين الأسئلة من المربعات: رمادي = لسه متفتحش، أحمر = اتفتح ومتحلش، أزرق = اتحل.</li>
-                        </ul>
+                        <div className="grid grid-cols-2 gap-2">
+                            <div className="rounded-xl bg-primary/10 p-3 text-center">
+                                <div className="text-[11px] font-bold text-muted-foreground">المدة</div>
+                                <div className="font-black text-primary">{duration} دقيقة</div>
+                            </div>
+                            <div className="rounded-xl bg-primary/10 p-3 text-center">
+                                <div className="text-[11px] font-bold text-muted-foreground">الأسئلة</div>
+                                <div className="font-black text-primary">{questions.length} سؤال</div>
+                            </div>
+                        </div>
+                        <div className="space-y-2">
+                            {[
+                                { icon: Timer, tone: "bg-muted/50", text: "الوقت بيبدأ أول ما تدوس ابدأ، ومش بيقف حتى لو قفلت الصفحة أو النت فصل." },
+                                { icon: CheckCircle2, tone: "bg-muted/50", text: "إجاباتك بتتحفظ أول بأول. لو حصلت مشكلة افتح تاني وكمّل من مكانك." },
+                                { icon: MonitorSmartphone, tone: "bg-muted/50", text: "الامتحان مينفعش يتفتح على جهازين في نفس الوقت." },
+                                { icon: ShieldAlert, tone: "bg-rose-500/10 text-rose-700 dark:text-rose-300", text: "لو خرجت من صفحة الامتحان 3 مرات، الامتحان هيتقفل ويتسلّم لوحده." },
+                                { icon: FileText, tone: "bg-rose-500/10 text-rose-700 dark:text-rose-300", text: "في الأسئلة المقالية اللصق ممنوع. اكتب بنفسك، وأي إجابة متلصقة بتظهر للمدرس." },
+                                { icon: Timer, tone: "bg-muted/50", text: "لما الوقت يخلص، الامتحان بيتسلّم تلقائياً بالإجابات المحفوظة." },
+                            ].map((r, i) => (
+                                <div key={i} className={`flex items-start gap-3 rounded-xl p-3 text-sm leading-relaxed ${r.tone}`}>
+                                    <r.icon className="h-4 w-4 mt-0.5 shrink-0" />
+                                    <span className="font-medium">{r.text}</span>
+                                </div>
+                            ))}
+                        </div>
                         <label className="flex items-center gap-2 font-bold text-sm cursor-pointer bg-muted/40 rounded-xl p-3">
                             <input type="checkbox" checked={agree} onChange={(e) => setAgree(e.target.checked)} className="h-4 w-4" />
                             قريت الإرشادات وموافق عليها
@@ -408,42 +422,61 @@ export function ExamRunner({ courseId, lessonId, title, description, duration, q
     const doneCount = questions.length - missing.length
     return (
         <div className="space-y-5 max-w-3xl mx-auto" dir="rtl">
-            <div className="sticky top-0 z-20 bg-background/95 backdrop-blur py-3 border-b space-y-3">
+            <div className="sticky top-2 z-20 rounded-2xl border bg-card/95 backdrop-blur shadow-sm p-4 space-y-4">
                 <div className="flex items-center justify-between gap-3">
-                    <div className={`flex items-center gap-2 px-4 py-2 rounded-full font-mono font-bold text-lg border ${remaining < 60 ? "bg-red-50 text-red-600 border-red-200 animate-pulse" : "bg-primary/10 text-primary border-primary/20"}`}>
-                        <Timer className="h-5 w-5" />
+                    <div className={`flex items-center gap-2 px-3.5 py-1.5 rounded-xl font-mono font-black text-lg tabular-nums ${remaining < 60 ? "bg-rose-500/15 text-rose-600 dark:text-rose-300 animate-pulse" : remaining < 300 ? "bg-amber-500/15 text-amber-700 dark:text-amber-300" : "bg-primary/10 text-primary"}`}>
+                        <Timer className="h-4 w-4" />
                         {fmt(remaining)}
                     </div>
-                    <div className="text-xs font-bold text-muted-foreground text-center">
-                        حليت {doneCount} من {questions.length}
-                        {tabSwitches > 0 && <div className="text-red-600">خروج من الصفحة: {tabSwitches} من 3</div>}
-                        {offline && (
-                            <div className="text-amber-600 flex items-center gap-1 justify-center">
-                                <WifiOff className="h-3 w-3" /> مفيش نت، إجاباتك هتتحفظ أول ما يرجع
-                            </div>
-                        )}
+                    <div className="flex-1 max-w-56 space-y-1">
+                        <div className="text-xs font-bold text-muted-foreground text-center">
+                            حليت <span className="text-foreground">{doneCount}</span> من {questions.length}
+                        </div>
+                        <div className="h-1.5 rounded-full bg-muted overflow-hidden">
+                            <div className="h-full bg-blue-500 transition-all" style={{ width: `${(doneCount / Math.max(1, questions.length)) * 100}%` }} />
+                        </div>
                     </div>
-                    <Button variant="destructive" size="sm" onClick={askSubmit} disabled={submitting}>
+                    <Button size="sm" onClick={askSubmit} disabled={submitting} className="bg-rose-500/15 text-rose-600 hover:bg-rose-500/25 dark:text-rose-300 shadow-none">
                         {submitting && <Loader2 className="h-4 w-4 animate-spin ml-1" />}
                         إنهاء وتسليم
                     </Button>
                 </div>
-                <div className="flex flex-wrap gap-1.5">
+
+                {(tabSwitches > 0 || offline) && (
+                    <div className="flex flex-wrap gap-2 justify-center">
+                        {tabSwitches > 0 && (
+                            <span className="text-[11px] font-bold rounded-full px-3 py-1 bg-rose-500/15 text-rose-600 dark:text-rose-300">⚠ خرجت من الصفحة {tabSwitches} من 3</span>
+                        )}
+                        {offline && (
+                            <span className="text-[11px] font-bold rounded-full px-3 py-1 bg-amber-500/15 text-amber-700 dark:text-amber-300 flex items-center gap-1">
+                                <WifiOff className="h-3 w-3" /> مفيش نت، إجاباتك هتتحفظ أول ما يرجع
+                            </span>
+                        )}
+                    </div>
+                )}
+
+                <div className="flex flex-wrap gap-2">
                     {questions.map((qq, i) => {
                         const isAns = answered(answers[qq.id])
                         const seen = visited.has(qq.id)
-                        const color = isAns ? "bg-blue-600 text-white border-blue-600" : seen ? "bg-red-500 text-white border-red-500" : "bg-zinc-200 text-zinc-700 border-zinc-300 dark:bg-zinc-700 dark:text-zinc-100"
+                        const color = isAns ? "bg-blue-500 text-white" : seen ? "bg-rose-500/15 text-rose-600 dark:text-rose-300" : "bg-muted text-muted-foreground"
                         return (
-                            <button key={qq.id} onClick={() => go(i)} className={`h-9 w-9 rounded-lg border-2 text-sm font-black transition ${color} ${i === current ? "ring-2 ring-offset-2 ring-primary scale-110" : ""}`}>
+                            <button
+                                key={qq.id}
+                                onClick={() => go(i)}
+                                aria-label={`سؤال ${i + 1}`}
+                                className={`h-9 w-9 rounded-xl text-sm font-black transition hover:brightness-110 ${color} ${i === current ? "outline-2 outline-offset-2 outline-primary" : ""}`}
+                            >
                                 {i + 1}
                             </button>
                         )
                     })}
                 </div>
-                <div className="flex gap-3 text-[11px] font-bold text-muted-foreground">
-                    <span className="flex items-center gap-1"><span className="h-3 w-3 rounded bg-zinc-300 inline-block" /> لسه متفتحش</span>
-                    <span className="flex items-center gap-1"><span className="h-3 w-3 rounded bg-red-500 inline-block" /> اتفتح ومتحلش</span>
-                    <span className="flex items-center gap-1"><span className="h-3 w-3 rounded bg-blue-600 inline-block" /> اتحل</span>
+                <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] font-bold text-muted-foreground">
+                    <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-muted-foreground/40" /> لسه متفتحش</span>
+                    <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-rose-500" /> اتفتح ومتحلش</span>
+                    <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-blue-500" /> اتحل</span>
+                    <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full outline-2 outline-primary" /> السؤال الحالي</span>
                 </div>
             </div>
 
@@ -453,16 +486,7 @@ export function ExamRunner({ courseId, lessonId, title, description, duration, q
                         <div className="text-xs font-bold text-muted-foreground">
                             سؤال {current + 1} من {questions.length} {q.type === "essay" ? "(مقالي)" : ""} {q.points ? `• ${q.points} درجة` : ""}
                         </div>
-                        {(q.imageUrl || q.image_url) && (
-                            <div className="w-full border rounded-2xl overflow-hidden bg-muted/30 flex items-center justify-center">
-                                <img
-                                    src={`/api/storage/sign?url=${encodeURIComponent(q.imageUrl || q.image_url || "")}&courseId=${encodeURIComponent(courseId)}`}
-                                    className="w-full max-h-[420px] object-contain pointer-events-none"
-                                    alt="صورة السؤال"
-                                    draggable={false}
-                                />
-                            </div>
-                        )}
+                        {(q.imageUrl || q.image_url) && <QuestionImage key={q.id} src={`/api/storage/sign?url=${encodeURIComponent(q.imageUrl || q.image_url || "")}&courseId=${encodeURIComponent(courseId)}`} />}
                         <h2 className={`text-xl font-bold leading-relaxed ${!q.text ? "text-muted-foreground text-sm" : ""}`}>{q.text || "انظر للصورة المرفقة للإجابة على السؤال"}</h2>
                     </div>
 
@@ -567,6 +591,27 @@ export function ExamRunner({ courseId, lessonId, title, description, duration, q
                     </DialogFooter>
                 </DialogContent>
             </Dialog>
+        </div>
+    )
+}
+
+function QuestionImage({ src }: { src: string }) {
+    const [state, setState] = useState<"loading" | "ok" | "error">("loading")
+    return (
+        <div className="relative w-full rounded-2xl overflow-hidden bg-muted/30 flex items-center justify-center min-h-24">
+            {state === "loading" && <Loader2 className="h-6 w-6 animate-spin text-muted-foreground absolute" />}
+            {state === "error" ? (
+                <div className="p-6 text-sm text-muted-foreground font-bold text-center">الصورة مش راضية تفتح. اعمل تحديث للصفحة، ولو فضلت كده بلّغ المستر.</div>
+            ) : (
+                <img
+                    src={src}
+                    onLoad={() => setState("ok")}
+                    onError={() => setState("error")}
+                    className={`w-full max-h-[460px] object-contain pointer-events-none transition-opacity ${state === "ok" ? "opacity-100" : "opacity-0"}`}
+                    alt=""
+                    draggable={false}
+                />
+            )}
         </div>
     )
 }

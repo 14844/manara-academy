@@ -5,10 +5,9 @@ import { adminDb } from "@/lib/firebase/admin";
 import {
     GRACE_MS,
     LOCK_STALE_MS,
-    MAX_ATTEMPTS,
     MAX_TAB_SWITCHES,
     attemptRef,
-    countSubmissions,
+    attemptsInfo,
     finalizeAttempt,
     integrityUpdate,
     loadLesson,
@@ -67,7 +66,9 @@ export async function POST(request: Request) {
         }
 
         if (action === "peek") {
-            if (!a || a.status !== "in_progress") return NextResponse.json({ inProgress: false });
+            if (!a || a.status !== "in_progress") {
+                return NextResponse.json({ inProgress: false, attempts: await attemptsInfo(uid, String(courseId), String(lessonId)) });
+            }
             return NextResponse.json({ inProgress: true, endsAt: a.ends_at, serverNow: now });
         }
 
@@ -86,9 +87,9 @@ export async function POST(request: Request) {
             if (!found || (found.lesson.type !== "exam" && found.lesson.type !== "assignment")) {
                 return NextResponse.json({ error: "الاختبار غير موجود" }, { status: 404 });
             }
-            const used = await countSubmissions(uid, String(courseId), String(lessonId));
-            if (used >= MAX_ATTEMPTS) {
-                return NextResponse.json({ error: `استنفدت الحد الأقصى للمحاولات (${MAX_ATTEMPTS})` }, { status: 400 });
+            const { used, canStart } = await attemptsInfo(uid, String(courseId), String(lessonId));
+            if (!canStart) {
+                return NextResponse.json({ error: "انت امتحنت الامتحان ده قبل كده. لو حصل ظرف كلّم المستر وهو يقدر يسمحلك بمحاولة تانية." }, { status: 400 });
             }
             const minutes = Math.min(600, Math.max(1, parseInt(found.lesson.duration) || 30));
             const sid = randomUUID();

@@ -54,6 +54,20 @@ async function stampPdf(bytes: ArrayBuffer, user: { uid: string; email?: string;
     return await doc.save()
 }
 
+/** https://<project>.supabase.co/storage/v1/object/{sign|public|authenticated}/<bucket>/<path>?token=… → <path> (our project only) */
+function supabaseObjectPath(url: string): string | null {
+    const base = process.env.NEXT_PUBLIC_SUPABASE_URL
+    if (!base || !url.startsWith("https://")) return null
+    try {
+        const u = new URL(url)
+        if (u.host !== new URL(base).host) return null
+        const m = u.pathname.match(/^\/storage\/v1\/object\/(?:sign|public|authenticated)\/[^/]+\/(.+)$/)
+        return m ? decodeURIComponent(m[1]) : null
+    } catch {
+        return null
+    }
+}
+
 const PDF_MAX_BYTES = 30 * 1024 * 1024
 const PDF_MAX_PAGES = 500
 
@@ -155,6 +169,9 @@ export async function GET(request: NextRequest) {
 
         if (decodedUrl.includes(pullZoneHost)) {
             path = new URL(decodedUrl).pathname
+        } else if (supabaseObjectPath(decodedUrl)) {
+            // Older uploads stored a short-lived Supabase signed URL; serve the underlying object through our own checks
+            path = supabaseObjectPath(decodedUrl)!
         } else if (decodedUrl.startsWith('https://storage.bunnycdn.com')) {
             const parts = decodedUrl.split('/')
             path = '/' + parts.slice(4).join('/')
@@ -249,7 +266,8 @@ export async function GET(request: NextRequest) {
                 const isReferenced = mediaValues.some(val => {
                     let decoded = val
                     try { decoded = decodeURIComponent(val) } catch {}
-                    return decoded.split("?")[0].replace(/^supabase:\/\//, "").replace(/^\/+/, "") === cleanPath ||
+                    const plain = supabaseObjectPath(decoded) || decoded.split("?")[0]
+                    return plain.replace(/^supabase:\/\//, "").replace(/^\/+/, "") === cleanPath ||
                         decoded.includes(`url=${cleanPath}`) || decoded.endsWith(`/${cleanPath}`)
                 })
                 if (!isReferenced) {

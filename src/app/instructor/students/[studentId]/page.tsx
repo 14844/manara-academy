@@ -60,6 +60,9 @@ export default function StudentProfilePage() {
     const [gradingScores, setGradingScores] = useState<Record<string, number>>({})
     const [isSubmittingGrade, setIsSubmittingGrade] = useState(false)
     const [holdOpen, setHoldOpen] = useState(false)
+    const [retakeFor, setRetakeFor] = useState<any | null>(null)
+    const [retakeReason, setRetakeReason] = useState("")
+    const [retakeBusy, setRetakeBusy] = useState(false)
     const [holdReason, setHoldReason] = useState<"homework" | "absence" | "other">("homework")
     const [holdText, setHoldText] = useState("")
 
@@ -251,6 +254,37 @@ export default function StudentProfilePage() {
     }
 
     const onHold = enrollments.some((e) => e.status === "on_hold")
+
+    // submitted_at is an ISO string on new submissions and a Timestamp on old ones
+    const subTime = (s: any) => (s?.submitted_at?.seconds ? s.submitted_at.seconds * 1000 : Date.parse(s?.submitted_at || "") || 0)
+    const lessonTitle = (s: any) => {
+        for (const m of instructorCourses.get(s.course_id)?.modules || []) for (const l of m.lessons || []) if (String(l.id) === String(s.lesson_id)) return l.title
+        return ""
+    }
+    // only the latest attempt of each exam can get a retake button
+    const latestAttempt = new Map<string, number>()
+    for (const s of submissions) latestAttempt.set(`${s.course_id}_${s.lesson_id}`, Math.max(latestAttempt.get(`${s.course_id}_${s.lesson_id}`) || 0, s.attempt || 1))
+
+    const grantRetake = async () => {
+        if (!retakeFor) return
+        setRetakeBusy(true)
+        try {
+            const res = await fetch("/api/instructor/exams/retake", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ studentId, courseId: retakeFor.course_id, lessonId: retakeFor.lesson_id, reason: retakeReason }),
+            })
+            const data = await res.json().catch(() => ({}))
+            if (!res.ok) throw new Error(data.error || "فشل")
+            toast.success(`تمام، الطالب يقدر يدخل المحاولة رقم ${data.attempt}. نتيجته القديمة محفوظة.`)
+            setRetakeFor(null)
+            setRetakeReason("")
+        } catch (e: any) {
+            toast.error(e.message)
+        } finally {
+            setRetakeBusy(false)
+        }
+    }
 
     const handleHold = async (action: "hold" | "release") => {
         setIsActionLoading(true)
@@ -472,19 +506,33 @@ export default function StudentProfilePage() {
                             <CardContent className="p-0">
                                 {submissions.length > 0 ? (
                                     <div className="divide-y-2 divide-muted/30">
-                                        {submissions.sort((a, b) => (b.submitted_at?.seconds - a.submitted_at?.seconds)).map((sub, idx) => (
-                                            <div key={idx} className="p-6 hover:bg-zinc-50 transition-colors flex items-center justify-between">
+                                        {[...submissions].sort((a, b) => subTime(b) - subTime(a)).map((sub, idx) => (
+                                            <div key={sub.id || idx} className="p-6 hover:bg-muted/30 transition-colors flex items-center justify-between gap-4">
                                                 <div className="flex items-center gap-4">
                                                     <div className={`h-12 w-12 rounded-xl flex items-center justify-center ${sub.type === 'assignment' ? 'bg-blue-100 text-blue-600' : 'bg-primary/10 text-primary'}`}>
                                                         {sub.type === 'assignment' ? <FileText className="h-6 w-6" /> : <Award className="h-6 w-6" />}
                                                     </div>
                                                     <div>
                                                         <p className="font-black text-lg">
-                                                            {sub.type === 'assignment' ? "واجب منزلي" : "درجة اختبار"} - {instructorCourses.get(sub.course_id)?.title || "الكورس"}
+                                                            {lessonTitle(sub) || (sub.type === 'assignment' ? "واجب منزلي" : "اختبار")} - {instructorCourses.get(sub.course_id)?.title || "الكورس"}
                                                         </p>
                                                         <p className="text-xs text-muted-foreground font-bold">
-                                                            تاريخ التسليم: {sub.submitted_at?.seconds ? new Date(sub.submitted_at.seconds * 1000).toLocaleDateString('ar-EG') : "غير معروف"}
+                                                            {subTime(sub) ? new Date(subTime(sub)).toLocaleString('ar-EG', { dateStyle: "medium", timeStyle: "short" }) : "غير معروف"}
                                                         </p>
+                                                        <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
+                                                            <span className={`text-[11px] font-bold rounded-full px-2 py-0.5 ${(sub.attempt || 1) > 1 ? "bg-violet-500/15 text-violet-700 dark:text-violet-300" : "bg-muted text-muted-foreground"}`}>
+                                                                {(sub.attempt || 1) > 1 ? `محاولة ${sub.attempt} • بإذن ${sub.retake?.granted_by_name || "المدرس"}` : "المحاولة الأولى"}
+                                                            </span>
+                                                            {sub.retake?.reason && <span className="text-[11px] text-muted-foreground">السبب: {sub.retake.reason}</span>}
+                                                            {(sub.attempt || 1) < (latestAttempt.get(`${sub.course_id}_${sub.lesson_id}`) || 1) && (
+                                                                <span className="text-[11px] font-bold rounded-full px-2 py-0.5 bg-zinc-500/10 text-muted-foreground">اتعادت</span>
+                                                            )}
+                                                        </div>
+                                                        {(sub.attempt || 1) === latestAttempt.get(`${sub.course_id}_${sub.lesson_id}`) && sub.lesson_id && (
+                                                            <Button size="sm" variant="outline" className="h-7 mt-2 text-xs gap-1" onClick={() => setRetakeFor(sub)}>
+                                                                ↻ اسمحله يعيد الامتحان
+                                                            </Button>
+                                                        )}
                                                     </div>
                                                 </div>
                                                 <div className="text-right flex flex-col items-end gap-1">
@@ -617,6 +665,35 @@ export default function StudentProfilePage() {
                             استبعاد مؤقت
                         </Button>
                         <Button variant="outline" onClick={() => setHoldOpen(false)}>
+                            إلغاء
+                        </Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
+
+            <Dialog open={!!retakeFor} onOpenChange={(o) => !o && setRetakeFor(null)}>
+                <DialogContent dir="rtl" className="font-arabic">
+                    <DialogHeader>
+                        <DialogTitle>إعادة امتحان: {retakeFor ? lessonTitle(retakeFor) || "الامتحان" : ""}</DialogTitle>
+                        <DialogDescription>نتيجته الحالية ({retakeFor?.score ?? 0}%) هتفضل محفوظة في ملفه، والمحاولة الجديدة هتتسجل جنبها إنها بإذنك.</DialogDescription>
+                    </DialogHeader>
+                    <div className="space-y-2">
+                        <Label>السبب</Label>
+                        <div className="flex flex-wrap gap-2">
+                            {["ظرف صحي", "النت فصل أثناء الامتحان", "مشكلة في الجهاز", "ظرف عائلي"].map((r) => (
+                                <button key={r} type="button" onClick={() => setRetakeReason(r)} className={`text-xs font-bold rounded-full px-3 py-1.5 border ${retakeReason === r ? "border-primary bg-primary/10 text-primary" : "bg-muted/40"}`}>
+                                    {r}
+                                </button>
+                            ))}
+                        </div>
+                        <Input value={retakeReason} onChange={(e) => setRetakeReason(e.target.value)} maxLength={300} placeholder="أو اكتب السبب" />
+                    </div>
+                    <DialogFooter className="gap-2">
+                        <Button onClick={grantRetake} disabled={retakeBusy || retakeReason.trim().length < 3}>
+                            {retakeBusy && <Loader2 className="h-4 w-4 animate-spin ml-2" />}
+                            اسمحله بمحاولة جديدة
+                        </Button>
+                        <Button variant="outline" onClick={() => setRetakeFor(null)}>
                             إلغاء
                         </Button>
                     </DialogFooter>

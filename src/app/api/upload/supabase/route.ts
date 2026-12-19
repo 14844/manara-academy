@@ -209,12 +209,9 @@ export async function POST(request: NextRequest) {
         } else if (rawFolder === "thumbnails") {
             finalUrl = `/api/storage/thumbnail?path=${encodeURIComponent(storagePath)}`
         } else {
-            // Protected asset in private bucket: generate short-lived signed URL (valid for 15 minutes = 900s)
-            const { data: signedData, error: signError } = await supabaseAdmin.storage
-                .from(targetBucket)
-                .createSignedUrl(storagePath, 900)
-
-            finalUrl = signedData?.signedUrl || `/api/storage/sign?url=${encodeURIComponent(storagePath)}`
+            // Protected asset: store the permanent storage path (never an expiring link).
+            // It is always served through /api/storage/sign, which checks enrollment on every request.
+            finalUrl = storagePath
         }
 
         await logServerActivity({

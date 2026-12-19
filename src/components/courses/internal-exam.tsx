@@ -52,7 +52,26 @@ export function InternalExam({ courseId, lessonId, examData, onComplete, type = 
             setShowReview(true)
             setAnswers(initialSubmission.answers || {})
         }
-    }, [initialSubmission])
+        // keyed by the submission id: a live refresh of the same submission must not interrupt a retake in progress
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [initialSubmission?.id])
+
+    // A teacher-granted retake waiting to be used (asked from the server, never trusted from the client)
+    const [retake, setRetake] = useState<{ attempt: number; by: string; reason: string } | null>(null)
+    useEffect(() => {
+        if (!isFinished) return
+        let alive = true
+        fetch("/api/courses/exams/attempt", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "peek", courseId, lessonId }) })
+            .then((r) => r.json())
+            .then((d) => {
+                const a = d?.attempts
+                if (alive) setRetake(a?.canStart && a?.grant ? { attempt: a.used + 1, by: a.grant.by_name, reason: a.grant.reason } : null)
+            })
+            .catch(() => {})
+        return () => {
+            alive = false
+        }
+    }, [isFinished, courseId, lessonId, initialSubmission])
 
     const hasEssayQuestions = examData.questions.some(q => q.type === 'essay')
 
@@ -61,7 +80,8 @@ export function InternalExam({ courseId, lessonId, examData, onComplete, type = 
         setScore(info.score)
         setIsFinished(true)
         setShowReview(true)
-        if (info.maxed) toast.error("استنفدت الحد الأقصى للمحاولات (3)")
+        setRetake(null)
+        if (info.maxed) toast.error("مفيش محاولات متاحة للامتحان ده")
         else if (info.needs_grading) toast.success("تم تسليم إجاباتك! بانتظار تصحيح المدرس للأسئلة المقالية.")
         else toast.success(`تم تسليم الاختبار! درجتك: ${info.score}%`)
         onComplete(info.score)
@@ -115,6 +135,23 @@ export function InternalExam({ courseId, lessonId, examData, onComplete, type = 
                         </CardDescription>
                     </CardHeader>
                     <CardContent className="space-y-6 pt-0">
+                        {retake && (
+                            <div className="rounded-2xl bg-violet-500/10 p-4 space-y-3 text-center" dir="rtl">
+                                <p className="font-black text-violet-700 dark:text-violet-300">المستر {retake.by} سمحلك تعيد الامتحان</p>
+                                {retake.reason && <p className="text-xs text-muted-foreground">السبب: {retake.reason}</p>}
+                                <p className="text-xs text-muted-foreground">نتيجتك اللي فاتت ({score}%) هتفضل محفوظة، والمحاولة الجديدة هتتسجل جنبها.</p>
+                                <Button
+                                    className="w-full"
+                                    onClick={() => {
+                                        setIsFinished(false)
+                                        setShowReview(false)
+                                        setAnswers({})
+                                    }}
+                                >
+                                    ابدأ المحاولة رقم {retake.attempt}
+                                </Button>
+                            </div>
+                        )}
                         {needsGrading ? (
                             <div className="p-6 bg-blue-50 border border-blue-100 rounded-2xl text-center space-y-3">
                                 <HelpCircle className="h-10 w-10 text-blue-500 mx-auto" />

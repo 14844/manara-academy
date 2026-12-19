@@ -53,6 +53,8 @@ export default function LearnPage() {
     const [user, setUser] = useState<any>(null)
     const [progress, setProgress] = useState(0)
     const [submissions, setSubmissions] = useState<any[]>([])
+    // several attempts can exist (teacher-granted retakes): the student sees the latest one
+    const latestSubmission = (lessonId: string) => submissions.filter((s) => s.lesson_id === lessonId).sort((a, b) => (b.attempt || 1) - (a.attempt || 1))[0] || null
     const [completedLessons, setCompletedLessons] = useState<string[]>([])
     const [profile, setProfile] = useState<any>(null)
     const [isCheckingRestrictions, setIsCheckingRestrictions] = useState(true)
@@ -522,7 +524,7 @@ export default function LearnPage() {
                                                 questions: currentLesson.questions
                                             }}
                                             type="assignment"
-                                            initialSubmission={course.grade_level ? submissions.find(s => s.lesson_id === currentLesson.id) : null}
+                                            initialSubmission={course.grade_level ? latestSubmission(currentLesson.id) : null}
                                             onComplete={async (score) => {
                                                 await handleLessonComplete(currentLesson.id)
                                                 // Refresh submissions in LearnPage
@@ -559,7 +561,7 @@ export default function LearnPage() {
                                     questions: currentLesson.questions || []
                                 }}
                                 type="exam"
-                                initialSubmission={course.grade_level ? submissions.find(s => s.lesson_id === currentLesson.id) : null}
+                                initialSubmission={course.grade_level ? latestSubmission(currentLesson.id) : null}
                                 onComplete={(score) => {
                                     handleLessonComplete(currentLesson.id)
                                     // Refresh submissions to unlock next
