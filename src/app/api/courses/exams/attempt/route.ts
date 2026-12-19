@@ -72,6 +72,17 @@ export async function POST(request: Request) {
             return NextResponse.json({ inProgress: true, endsAt: a.ends_at, serverNow: now });
         }
 
+        // After submitting: the answer key for this exam only, so the review can show the right answers.
+        // Never while an attempt is running.
+        if (action === "review") {
+            if (a?.status === "in_progress") return NextResponse.json({ error: "الامتحان لسه شغال" }, { status: 409 });
+            const subs = await adminDb.collection("submissions").where("student_id", "==", uid).where("course_id", "==", courseId).where("lesson_id", "==", String(lessonId)).limit(1).get();
+            if (subs.empty) return NextResponse.json({ error: "لسه مسلمتش الامتحان" }, { status: 403 });
+            const priv = await adminDb.doc(`courses/${courseId}/private/exam_answers`).get();
+            const key = ((priv.exists ? priv.data() : {}) || {})[String(lessonId)] || {};
+            return NextResponse.json({ correct: key });
+        }
+
         if (action === "start") {
             if (a && a.status === "in_progress") {
                 const lockAlive = now - (a.last_contact || 0) < LOCK_STALE_MS;

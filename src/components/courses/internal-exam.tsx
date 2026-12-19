@@ -58,20 +58,27 @@ export function InternalExam({ courseId, lessonId, examData, onComplete, type = 
 
     // A teacher-granted retake waiting to be used (asked from the server, never trusted from the client)
     const [retake, setRetake] = useState<{ attempt: number; by: string; reason: string } | null>(null)
+    // correct answers are kept off the client during the exam; the server sends them only after submission
+    const [key, setKey] = useState<Record<string, number> | null>(null)
     useEffect(() => {
         if (!isFinished) return
         let alive = true
-        fetch("/api/courses/exams/attempt", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "peek", courseId, lessonId }) })
-            .then((r) => r.json())
+        const call = (action: string) =>
+            fetch("/api/courses/exams/attempt", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action, courseId, lessonId }) }).then((r) => r.json())
+        call("peek")
             .then((d) => {
                 const a = d?.attempts
                 if (alive) setRetake(a?.canStart && a?.grant ? { attempt: a.used + 1, by: a.grant.by_name, reason: a.grant.reason } : null)
             })
             .catch(() => {})
+        call("review")
+            .then((d) => alive && d?.correct && setKey(d.correct))
+            .catch(() => {})
         return () => {
             alive = false
         }
     }, [isFinished, courseId, lessonId, initialSubmission])
+    const correctOf = (q: Question): number | undefined => (key && key[q.id] !== undefined ? Number(key[q.id]) : q.correctAnswer)
 
     const hasEssayQuestions = examData.questions.some(q => q.type === 'essay')
 
@@ -103,7 +110,7 @@ export function InternalExam({ courseId, lessonId, examData, onComplete, type = 
         const stats = examData.questions.reduce((acc, q) => {
             const answer = answers[q.id];
             const isEssay = q.type === 'essay';
-            const isCorrect = isEssay && !needsGrading ? ((initialSubmission?.grading_details?.[q.id] || 0) > 0) : (answer === q.correctAnswer);
+            const isCorrect = isEssay && !needsGrading ? ((initialSubmission?.grading_details?.[q.id] || 0) > 0) : (answer === correctOf(q));
             
             acc.total++;
             if (answer === undefined || (isEssay && !answer)) {
@@ -245,7 +252,7 @@ export function InternalExam({ courseId, lessonId, examData, onComplete, type = 
                         {examData.questions.map((q, qIdx) => {
                             const studentAnswer = answers[q.id]
                             const isEssay = q.type === 'essay'
-                            const isCorrect = isEssay && !needsGrading ? ((initialSubmission?.grading_details?.[q.id] || 0) > 0) : (studentAnswer === q.correctAnswer)
+                            const isCorrect = isEssay && !needsGrading ? ((initialSubmission?.grading_details?.[q.id] || 0) > 0) : (studentAnswer === correctOf(q))
                             const earnedPoints = isEssay ? (initialSubmission?.grading_details?.[q.id] || 0) : (isCorrect ? (q.points || 1) : 0)
                             const isSkipped = studentAnswer === undefined || (isEssay && !studentAnswer);
 
@@ -296,20 +303,20 @@ export function InternalExam({ courseId, lessonId, examData, onComplete, type = 
                                         ) : (
                                             q.options.map((option, oIdx) => {
                                                 const isSelected = studentAnswer === oIdx
-                                                const isCorrectOption = q.correctAnswer === oIdx
+                                                const isCorrectOption = correctOf(q) === oIdx
 
                                                 let bgColor = "bg-muted/50"
                                                 let borderColor = "border-transparent"
                                                 let textColor = "text-foreground"
 
                                                 if (isCorrectOption) {
-                                                    bgColor = "bg-green-50"
-                                                    borderColor = "border-green-500"
-                                                    textColor = "text-green-700 font-bold"
+                                                    bgColor = "bg-emerald-500/15"
+                                                    borderColor = "border-emerald-500/60"
+                                                    textColor = "text-emerald-700 dark:text-emerald-300 font-bold"
                                                 } else if (isSelected && !isCorrect) {
-                                                    bgColor = "bg-red-50"
-                                                    borderColor = "border-red-500"
-                                                    textColor = "text-red-700 font-bold"
+                                                    bgColor = "bg-rose-500/15"
+                                                    borderColor = "border-rose-500/60"
+                                                    textColor = "text-rose-700 dark:text-rose-300 font-bold"
                                                 }
 
                                                 return (
@@ -321,8 +328,16 @@ export function InternalExam({ courseId, lessonId, examData, onComplete, type = 
                                                             {oIdx + 1}
                                                         </div>
                                                         <span className="flex-1">{option}</span>
-                                                        {isCorrectOption && <CheckCircle2 className="h-4 w-4 shrink-0" />}
-                                                        {isSelected && !isCorrect && <XCircle className="h-4 w-4 shrink-0" />}
+                                                        {isCorrectOption && (
+                                                            <span className="flex items-center gap-1 text-[11px] font-black shrink-0">
+                                                                <CheckCircle2 className="h-4 w-4" /> {isSelected ? "إجابتك صح" : "الإجابة الصح"}
+                                                            </span>
+                                                        )}
+                                                        {isSelected && !isCorrect && (
+                                                            <span className="flex items-center gap-1 text-[11px] font-black shrink-0">
+                                                                <XCircle className="h-4 w-4" /> إجابتك
+                                                            </span>
+                                                        )}
                                                     </div>
                                                 )
                                             })
