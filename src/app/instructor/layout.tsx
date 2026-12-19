@@ -17,7 +17,8 @@ import {
     Ticket,
     TrendingUp,
     Crown,
-    Coins
+    Coins,
+    MessagesSquare
 } from "lucide-react"
 import { InstructorPlanProvider } from "@/components/plans/instructor-plan-context"
 import { PlanIntroDialog } from "@/components/plans/plan-intro-dialog"
@@ -44,6 +45,7 @@ const sidebarItems = [
     { name: "لوحة التحكم", href: "/instructor", icon: LayoutDashboard },
     { name: "كورساتي", href: "/instructor/courses", icon: BookOpen },
     { name: "الطلاب", href: "/instructor/students", icon: Users },
+    { name: "طلبات الطلاب", href: "/instructor/requests", icon: MessagesSquare },
     { name: "تصحيح الإجابات", href: "/instructor/grading", icon: ClipboardList },
     { name: "تقارير أولياء الأمور", href: "/instructor/reports", icon: BarChart3 },
     { name: "الإحصائيات", href: "/instructor/analytics", icon: TrendingUp },

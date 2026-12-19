@@ -23,7 +23,14 @@ type Row = {
     outcome: "solved" | "unsolved" | null
     last_customer_at: number | null
     last_agent_at: number | null
+    owner?: "platform" | "instructor"
+    instructor_name?: string | null
+    course_title?: string | null
+    transferred_by_name?: string | null
+    instructor_first_reply_at?: number | null
+    overdue?: boolean
 }
+type Teacher = { uid: string; name: string; open: number; overdue: number; closed: number; returned: number; avg_reply_min: number | null }
 
 const ago =(ms: number) => {
     const m = Math.max(0, Math.round((Date.now() - ms) / 60000))
@@ -54,7 +61,7 @@ const waited = (ms: number) => {
     return `${d} يوم${h % 24 ? ` و${h % 24} ساعة` : ""}`
 }
 
-type Tab = "open" | "mine" | "in_progress" | "closed"
+type Tab = "open" | "mine" | "in_progress" | "teacher" | "closed"
 type Member = { uid: string; name: string; role: string; active: number; today: number; yesterday: number; before: number; total: number }
 
 export default function TicketsPage() {
@@ -62,6 +69,7 @@ export default function TicketsPage() {
     const [me, setMe] = useState<string | null>(null)
     const [isAdmin, setIsAdmin] = useState(false)
     const [team, setTeam] = useState<Member[]>([])
+    const [teachers, setTeachers] = useState<Teacher[]>([])
     const [member, setMember] = useState<string>("all")
     const [loading, setLoading] = useState(true)
     const [tab, setTab] = useState<Tab>("open")
@@ -74,11 +82,13 @@ export default function TicketsPage() {
         ? [
               { k: "open", label: "محدش استلمها", color: "text-red-600" },
               { k: "in_progress", label: "شغالين عليها", color: "text-amber-600" },
+              { k: "teacher", label: "مع المدرسين", color: "text-indigo-600" },
               { k: "closed", label: "مقفولة", color: "text-emerald-600" },
           ]
         : [
               { k: "open", label: "محدش استلمها", color: "text-red-600" },
               { k: "mine", label: "معايا", color: "text-primary" },
+              { k: "teacher", label: "حوّلتها لمدرس", color: "text-indigo-600" },
               { k: "closed", label: "قفلتها", color: "text-emerald-600" },
           ]
 
@@ -91,6 +101,7 @@ export default function TicketsPage() {
             setMe(data.me?.uid || null)
             setIsAdmin(!!data.isAdmin)
             setTeam(data.team || [])
+            setTeachers(data.instructors || [])
         } catch (e: any) {
             toast.error(e.message || "مقدرناش نحمّل التذاكر")
         } finally {
@@ -104,11 +115,18 @@ export default function TicketsPage() {
     }, [load])
 
     const inTab = useCallback(
-        (r: Row, k: Tab) => (k === "open" ? r.status === "open" : k === "closed" ? r.status === "closed" : r.status === "in_progress"),
+        (r: Row, k: Tab) =>
+            k === "open"
+                ? r.status === "open"
+                : k === "closed"
+                  ? r.status === "closed"
+                  : k === "teacher"
+                    ? r.owner === "instructor" && r.status !== "closed"
+                    : r.status === "in_progress" && r.owner !== "instructor",
         [],
     )
     const scoped = rows.filter((r) => member === "all" || r.assignee_id === member)
-    const counts = useMemo(() => Object.fromEntries((["open", "mine", "in_progress", "closed"] as Tab[]).map((k) => [k, scoped.filter((r) => inTab(r, k)).length])) as Record<Tab, number>, [scoped, inTab])
+    const counts = useMemo(() => Object.fromEntries((["open", "mine", "in_progress", "teacher", "closed"] as Tab[]).map((k) => [k, scoped.filter((r) => inTab(r, k)).length])) as Record<Tab, number>, [scoped, inTab])
     const shown = scoped
         .filter(
             (r) =>
@@ -118,7 +136,8 @@ export default function TicketsPage() {
                 (!q || `${r.number} ${r.name} ${r.phone} ${r.subject}`.includes(q.trim())),
         )
         // open work: oldest first so the longest-waiting customers get handled first; closed: newest first
-        .sort((a, b) => (tab === "closed" ? (b.closed_at || 0) - (a.closed_at || 0) : a.created_at - b.created_at))
+        .sort((a, b) => (tab === "closed" ? (b.closed_at || 0) - (a.closed_at || 0) : Number(!!b.overdue) - Number(!!a.overdue) || a.created_at - b.created_at))
+    const overdueCount = rows.filter((r) => r.overdue).length
     const unassignedAges = AGES.map((a) => ({ ...a, n: rows.filter((r) => r.status === "open" && ageOf(r).k === a.k).length }))
     void me
 
@@ -197,7 +216,42 @@ export default function TicketsPage() {
                 </div>
             )}
 
-            <div className={`grid gap-3 ${TABS.length === 3 ? "grid-cols-3" : "grid-cols-2 md:grid-cols-4"}`}>
+            {isAdmin && teachers.length > 0 && (
+                <div className="rounded-2xl border-2 bg-card overflow-x-auto">
+                    <table className="w-full text-sm text-right">
+                        <thead className="bg-muted/40 text-xs text-muted-foreground">
+                            <tr>
+                                <th className="p-3">المدرسين</th>
+                                <th className="p-3 text-center">طلبات مفتوحة</th>
+                                <th className="p-3 text-center">عدّت 24 ساعة من غير رد</th>
+                                <th className="p-3 text-center">متوسط أول رد</th>
+                                <th className="p-3 text-center">قفلها</th>
+                                <th className="p-3 text-center">رجّعها للمنصة</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {teachers.map((s) => (
+                                <tr key={s.uid} className="border-t">
+                                    <td className="p-3 font-bold">مستر {s.name}</td>
+                                    <td className="p-3 text-center font-black text-indigo-600">{s.open}</td>
+                                    <td className={`p-3 text-center font-black ${s.overdue ? "text-rose-600" : ""}`}>{s.overdue}</td>
+                                    <td className="p-3 text-center">{s.avg_reply_min == null ? "—" : s.avg_reply_min < 60 ? `${s.avg_reply_min} دقيقة` : `${Math.round(s.avg_reply_min / 60)} ساعة`}</td>
+                                    <td className="p-3 text-center">{s.closed}</td>
+                                    <td className="p-3 text-center">{s.returned}</td>
+                                </tr>
+                            ))}
+                        </tbody>
+                    </table>
+                </div>
+            )}
+
+            {overdueCount > 0 && (
+                <button onClick={() => setTab("teacher")} className="w-full rounded-2xl bg-rose-500/15 text-rose-700 dark:text-rose-300 p-3 text-sm font-bold text-right">
+                    ⏰ {overdueCount} طلب عند المدرسين عدّى 24 ساعة من غير رد. افتحه ورجّعه للمنصة وكمّل مع الطالب.
+                </button>
+            )}
+
+            <div className="grid gap-3 grid-cols-2 md:grid-cols-4">
                 {TABS.map((t) => (
                     <button key={t.k} onClick={() => setTab(t.k)} className={`rounded-2xl border-2 p-4 text-right transition ${tab === t.k ? "border-primary bg-primary/5 shadow" : "border-transparent bg-muted/40 hover:bg-muted"}`}>
                         <div className="text-xs font-bold text-muted-foreground">{t.label}</div>
@@ -228,9 +282,14 @@ export default function TicketsPage() {
                 <div className="grid md:grid-cols-2 xl:grid-cols-3 gap-4">
                     {shown.map((r) => {
                         const waiting = r.status !== "closed" && (r.last_customer_at || 0) > (r.last_agent_at || 0)
-                        const a = r.status === "closed" ? null : ageOf(r)
+                        const a = r.status === "closed" || r.owner === "instructor" ? null : ageOf(r)
                         return (
-                            <Link key={r.id} href={`/admin/tickets/${r.id}`} className={`rounded-2xl border bg-card p-4 space-y-2.5 hover:shadow-lg hover:border-primary/50 transition block ${a ? `border-s-4 ${a.strip}` : ""}`}>
+                            <Link key={r.id} href={`/admin/tickets/${r.id}`} className={`rounded-2xl border bg-card p-4 space-y-2.5 hover:shadow-lg hover:border-primary/50 transition block ${a ? `border-s-4 ${a.strip}` : r.overdue ? "border-s-4 border-s-rose-500 bg-rose-500/5" : r.owner === "instructor" && r.status !== "closed" ? "border-s-4 border-s-indigo-400" : ""}`}>
+                                {r.owner === "instructor" && r.status !== "closed" && (
+                                    <div className={`inline-block text-[11px] font-bold rounded-full px-2.5 py-0.5 ${r.overdue ? "bg-rose-500/20 text-rose-700 dark:text-rose-300" : "bg-indigo-500/15 text-indigo-700 dark:text-indigo-300"}`}>
+                                        {r.overdue ? `⏰ مستر ${r.instructor_name} ما ردش` : `🎓 مع مستر ${r.instructor_name}${r.instructor_first_reply_at ? " • رد" : ""}`}
+                                    </div>
+                                )}
                                 {a && <div className={`inline-block text-[11px] font-bold rounded-full px-2.5 py-0.5 ${a.badge}`}>⏱ بقالها {waited(r.created_at)}</div>}
                                 <div className="flex items-center justify-between gap-2">
                                     <span className="font-black text-lg">#{r.number}</span>
@@ -254,7 +313,7 @@ export default function TicketsPage() {
                                 </div>
                                 {r.status !== "open" && (
                                     <div className="text-xs border-t pt-2 font-bold text-muted-foreground">
-                                        {r.status === "closed" ? `قفلها ${r.closed_by_name}` : `مع ${r.assignee_name}`}
+                                        {r.status === "closed" ? `قفلها ${r.closed_by_name}` : r.owner === "instructor" ? `${r.course_title || ""} • حوّلها ${r.transferred_by_name || ""}` : `مع ${r.assignee_name}`}
                                     </div>
                                 )}
                             </Link>

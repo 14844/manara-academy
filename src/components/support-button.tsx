@@ -19,9 +19,10 @@ interface ChatMessage {
     text: string
     time: string
     by_name?: string | null
+    by_team?: string | null
 }
 type ChatState = "bot" | "ticket" | "closed"
-type ServerChat = { state: ChatState; intake: Intake | null; ticket_number: number | null; agent_name: string | null; messages: { role: Role; text: string; at: number; by_name: string | null }[] }
+type ServerChat = { state: ChatState; intake: Intake | null; ticket_number: number | null; agent_name: string | null; messages: { role: Role; text: string; at: number; by_name: string | null; by_team?: string | null }[] }
 
 const QUICK_SUGGESTIONS = [
     "طرق شحن المحفظة والدفع 💳",
@@ -194,7 +195,7 @@ export function SupportButton() {
         setChatState(c.state)
         setTicketNo(c.ticket_number)
         setAgentName(c.agent_name)
-        const list: ChatMessage[] = c.messages.map((m, k) => ({ id: `s${k}_${m.at}`, role: m.role, text: m.text, time: fmtTime(m.at), by_name: m.by_name }))
+        const list: ChatMessage[] = c.messages.map((m, k) => ({ id: `s${k}_${m.at}`, role: m.role, text: m.text, time: fmtTime(m.at), by_name: m.by_name, by_team: m.by_team || null }))
         if (list.length > lastCount.current && lastCount.current > 0 && !openRef.current && list.slice(lastCount.current).some((m) => m.role === "agent" || m.role === "system")) setUnread(true)
         lastCount.current = list.length
         setMessages([WELCOME, ...(i ? [greeting(i)] : []), ...list])
@@ -367,7 +368,7 @@ export function SupportButton() {
                                 <div className="flex items-center gap-1.5 text-[11px] text-white/80 mt-0.5">
                                     <span className={`h-2 w-2 rounded-full ${closed ? "bg-zinc-400" : "bg-emerald-400 animate-pulse"}`}></span>
                                     <span>
-                                        {activeTab !== "ai-chat" ? "فريق الدعم والرد الفوري" : inTicket ? (agentName ? `معاك ${agentName} من الدعم` : "مستنيين حد من الفريق يستلمها") : closed ? "ابدأ محادثة جديدة لو محتاج حاجة" : "مساعد فوري متاح 24/7"}
+                                        {activeTab !== "ai-chat" ? "فريق الدعم والرد الفوري" : inTicket ? (agentName ? `معاك ${agentName}` : "شكوتك متسجلة وهيترد عليك هنا") : closed ? "ابدأ محادثة جديدة لو محتاج حاجة" : "مساعد فوري متاح 24/7"}
                                     </span>
                                 </div>
                             </div>
@@ -488,7 +489,7 @@ export function SupportButton() {
                                                           : "bg-muted/70 dark:bg-zinc-900 border border-border/80 text-foreground rounded-tl-xs shadow-xs"
                                                 }`}
                                             >
-                                                {msg.role === "agent" && <div className="text-[10px] font-black text-sky-700 dark:text-sky-300 mb-1">{msg.by_name} • فريق الدعم</div>}
+                                                {msg.role === "agent" && <div className="text-[10px] font-black text-sky-700 dark:text-sky-300 mb-1">{msg.by_team === "instructor" ? `مستر ${msg.by_name}` : `${msg.by_name} • دعم المنصة`}</div>}
                                                 <FormattedMessage text={msg.text} isUser={msg.role === "user"} />
                                                 {msg.time && (
                                                     <div className={`text-[10px] mt-1.5 opacity-60 text-left font-sans ${msg.role === "user" ? "text-white/80" : "text-muted-foreground"}`}>{msg.time}</div>
@@ -554,7 +555,7 @@ export function SupportButton() {
                                         <Input
                                             value={inputValue}
                                             onChange={(e) => setInputValue(e.target.value)}
-                                            placeholder={inTicket ? "اكتب رسالتك لفريق الدعم..." : "اكتب استفسارك هنا وسيجيبك الآلي فوراً..."}
+                                            placeholder={inTicket ? "اكتب رسالتك..." : "اكتب استفسارك هنا وسيجيبك الآلي فوراً..."}
                                             className="text-sm h-11 bg-muted/40 rounded-xl border border-input focus-visible:ring-2 focus-visible:ring-primary/20 px-3.5"
                                             disabled={isTyping}
                                             maxLength={500}

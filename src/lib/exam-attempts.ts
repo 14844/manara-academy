@@ -144,7 +144,7 @@ export async function finalizeAttempt(uid: string, lessonId: string, reason: "su
             instructor_id: a.instructor_id,
             lesson_id: lessonId,
             attempt: idx + 1,
-            retake: grant ? { granted_by: grant.by, granted_by_name: grant.by_name, reason: grant.reason, granted_at: grant.at } : null,
+            retake: grant ? { granted_by: grant.by, granted_by_name: grant.by_name, granted_by_role: (grant as any).role || "instructor", reason: grant.reason, granted_at: grant.at } : null,
             type: a.type || "exam",
             score,
             answers,

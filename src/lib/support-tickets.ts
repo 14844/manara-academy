@@ -24,7 +24,7 @@ export function chatKey(uid: string | null | undefined, sessionId: string) {
 }
 
 export type ChatRole = "user" | "assistant" | "agent" | "system";
-export type ChatMsg = { role: ChatRole; text: string; at: number; by_name?: string };
+export type ChatMsg = { role: ChatRole; text: string; at: number; by_name?: string; by_team?: "platform" | "instructor" };
 export type ChatState = "bot" | "ticket" | "closed";
 
 const MAX_MSGS = 300;
@@ -54,7 +54,7 @@ export function publicChat(d: any) {
         intake: d?.intake || null,
         ticket_number: d?.ticket_number || null,
         agent_name: d?.agent_name || null,
-        messages: (Array.isArray(d?.messages) ? d.messages : []).map((m: ChatMsg) => ({ role: m.role, text: m.text, at: m.at, by_name: m.by_name || null })),
+        messages: (Array.isArray(d?.messages) ? d.messages : []).map((m: ChatMsg) => ({ role: m.role, text: m.text, at: m.at, by_name: m.by_name || null, by_team: m.by_team || null })),
     };
 }
 

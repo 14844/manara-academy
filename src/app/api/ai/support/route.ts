@@ -185,14 +185,15 @@ export async function POST(request: Request) {
                 const lastBot = [...(cur.messages || [])].reverse().find((m: any) => m.role === "assistant")
                 if (!cur.agent_name && (!lastBot || Date.now() - lastBot.at > REASSURE_EVERY_MS)) {
                     const first = String(cur.intake?.name || "").split(" ")[0]
+                    const withWho = cur.teacher_name ? `مستر ${cur.teacher_name} (دعم المنصة حوّلها له لأنها تخص الكورس بتاعه، وإحنا متابعين)` : "فريق دعم المنصة"
                     const ai = await askN8n({
-                        message: `[تعليمات من النظام: شكوى العميل اتحولت لفريق دعم المنصة برقم #${cur.ticket_number} ولسه محدش من الفريق استلمها. رد برسالة قصيرة (سطرين بالكتير) بالعامية المصرية تطمّنه باسمه "${first}" إن شكوته متسجلة وإن حد من الفريق هيرد عليه هنا في نفس المحادثة في أقرب وقت. متحاولش تحل المشكلة ومتطلبش منه بيانات ومتكتبش [[ESCALATE]].]\n\nرسالة العميل: ${message}`,
+                        message: `[تعليمات من النظام: شكوى العميل رقم #${cur.ticket_number} مع ${withWho} ولسه محدش رد عليه. رد برسالة قصيرة (سطرين بالكتير) بالعامية المصرية تطمّنه باسمه "${first}" إن شكوته متسجلة وإن حد من الفريق هيرد عليه هنا في نفس المحادثة في أقرب وقت. متحاولش تحل المشكلة ومتطلبش منه بيانات ومتكتبش [[ESCALATE]].]\n\nرسالة العميل: ${message}`,
                         session_id: memKey,
                         user: { first_name: first || null, role: user?.role || "guest", complaint_category: cur.intake ? categoryLabel(cur.intake.category) : null },
                     }).catch(() => null)
                     const text =
                         ai?.reply ||
-                        `${first ? `${first}، ` : ""}متقلقش 🙏 شكوتك رقم #${cur.ticket_number} متسجلة عند فريق دعم المنصة، وأول ما حد من الفريق يستلمها هيرد عليك هنا في نفس المحادثة.`
+                        `${first ? `${first}، ` : ""}متقلقش 🙏 شكوتك رقم #${cur.ticket_number} ${cur.teacher_name ? `عند مستر ${cur.teacher_name}، وإحنا في دعم المنصة متابعينها معاك` : "متسجلة عند فريق دعم المنصة"}، وهيرد عليك هنا في نفس المحادثة في أقرب وقت.`
                     next = await appendChat(memKey, [{ role: "assistant", text: text.slice(0, 600) }])
                 }
                 return NextResponse.json({ mode: "ticket", chat: publicChat(next) })

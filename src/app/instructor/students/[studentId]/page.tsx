@@ -1,5 +1,6 @@
 "use client"
 import { PasteFlag } from "@/components/courses/paste-flag"
+import Link from "next/link"
 
 import { useState, useEffect } from "react"
 import { useParams, useRouter } from "next/navigation"
@@ -66,6 +67,15 @@ export default function StudentProfilePage() {
     const [retakeBusy, setRetakeBusy] = useState(false)
     const [holdReason, setHoldReason] = useState<"homework" | "absence" | "other">("homework")
     const [holdText, setHoldText] = useState("")
+    // support requests about this student + every retake granted (by me, platform support or admin)
+    const [studentLog, setStudentLog] = useState<{ requests: any[]; retakes: any[] } | null>(null)
+    useEffect(() => {
+        if (!studentId) return
+        fetch(`/api/instructor/requests?student=${encodeURIComponent(String(studentId))}`, { cache: "no-store" })
+            .then((r) => (r.ok ? r.json() : null))
+            .then((d) => d && setStudentLog({ requests: d.requests || [], retakes: d.retakes || [] }))
+            .catch(() => {})
+    }, [studentId])
 
     useEffect(() => {
         const unsubscribe = onAuthStateChanged(auth, (user) => {
@@ -480,6 +490,44 @@ export default function StudentProfilePage() {
                         </div>
                     </section>
 
+                    {studentLog && (studentLog.requests.length > 0 || studentLog.retakes.length > 0) && (
+                        <section className="space-y-3">
+                            <h2 className="text-2xl font-black flex items-center gap-3">
+                                <FileText className="h-7 w-7 text-primary" />
+                                طلبات الدعم والإعادات
+                            </h2>
+                            <Card className="border-2">
+                                <CardContent className="p-0 divide-y">
+                                    {studentLog.retakes.map((g, i) => (
+                                        <div key={`g${i}`} className="p-4 flex items-start justify-between gap-3 text-sm">
+                                            <div>
+                                                <div className="font-bold">↻ اتسمحله يعيد &quot;{g.title}&quot; — {g.course_title}</div>
+                                                <div className="text-xs text-muted-foreground mt-0.5">السبب: {g.reason}</div>
+                                            </div>
+                                            <div className="text-left shrink-0">
+                                                <span className={`text-[11px] font-bold rounded-full px-2 py-0.5 ${g.by_role === "المدرس" ? "bg-violet-500/15 text-violet-700 dark:text-violet-300" : "bg-sky-500/15 text-sky-700 dark:text-sky-300"}`}>
+                                                    بإذن {g.by_role === "المدرس" ? g.by_name : `${g.by_role} (${g.by_name})`}
+                                                </span>
+                                                <div className="text-[11px] text-muted-foreground mt-1">{new Date(g.at).toLocaleString("ar-EG", { dateStyle: "medium", timeStyle: "short" })}</div>
+                                            </div>
+                                        </div>
+                                    ))}
+                                    {studentLog.requests.map((r) => (
+                                        <Link key={r.id} href={`/instructor/requests/${r.id}`} className="p-4 flex items-start justify-between gap-3 text-sm hover:bg-muted/30">
+                                            <div>
+                                                <div className="font-bold">طلب دعم #{r.number} — {r.course_title}</div>
+                                                <div className="text-xs text-muted-foreground mt-0.5">حوّله {r.transferred_by_name || "دعم المنصة"} • {new Date(r.transferred_at).toLocaleDateString("ar-EG")}</div>
+                                            </div>
+                                            <span className={`shrink-0 text-[11px] font-bold rounded-full px-2 py-0.5 ${r.status === "closed" ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300" : r.owner !== "instructor" ? "bg-muted" : r.overdue ? "bg-rose-500/15 text-rose-700 dark:text-rose-300" : "bg-amber-500/15 text-amber-700 dark:text-amber-300"}`}>
+                                                {r.status === "closed" ? (r.outcome === "unsolved" ? "اتقفل من غير حل" : "اتحل") : r.owner !== "instructor" ? "مع دعم المنصة" : r.overdue ? "متأخر" : "مفتوح"}
+                                            </span>
+                                        </Link>
+                                    ))}
+                                </CardContent>
+                            </Card>
+                        </section>
+                    )}
+
                     {/* Performance History */}
                     <section className="space-y-4">
                         <h2 className="text-2xl font-black flex items-center gap-3">
@@ -505,7 +553,9 @@ export default function StudentProfilePage() {
                                                         </p>
                                                         <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
                                                             <span className={`text-[11px] font-bold rounded-full px-2 py-0.5 ${(sub.attempt || 1) > 1 ? "bg-violet-500/15 text-violet-700 dark:text-violet-300" : "bg-muted text-muted-foreground"}`}>
-                                                                {(sub.attempt || 1) > 1 ? `محاولة ${sub.attempt} • بإذن ${sub.retake?.granted_by_name || "المدرس"}` : "المحاولة الأولى"}
+                                                                {(sub.attempt || 1) > 1
+                                                                    ? `محاولة ${sub.attempt} • بإذن ${sub.retake?.granted_by_role === "support" ? `دعم المنصة (${sub.retake?.granted_by_name})` : sub.retake?.granted_by_role === "admin" ? "إدارة المنصة" : sub.retake?.granted_by_name || "المدرس"}`
+                                                                    : "المحاولة الأولى"}
                                                             </span>
                                                             {sub.retake?.reason && <span className="text-[11px] text-muted-foreground">السبب: {sub.retake.reason}</span>}
                                                             {(sub.attempt || 1) < (latestAttempt.get(`${sub.course_id}_${sub.lesson_id}`) || 1) && (
