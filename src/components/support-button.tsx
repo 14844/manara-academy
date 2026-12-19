@@ -206,6 +206,22 @@ export function SupportButton() {
             const res = await fetch("/api/support/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ session_id: getSid() }) })
             if (!res.ok) return
             const d = await res.json()
+            // the student's chat lives on another device / old session → continue it here
+            if (d.sid && /^[A-Za-z0-9_-]{8,64}$/.test(d.sid)) {
+                localStorage.setItem(SID_KEY, d.sid)
+                if (d.chat?.intake) localStorage.setItem(INTAKE_KEY, JSON.stringify({ sid: d.sid, intake: d.chat.intake }))
+            }
+            if (d.reset) {
+                localStorage.setItem(SID_KEY, newSid())
+                setIntake(null)
+                setForm((f) => ({ ...f, category: "" }))
+                setChatState("bot")
+                setTicketNo(null)
+                setAgentName(null)
+                lastCount.current = 0
+                setMessages([WELCOME])
+                return
+            }
             if (d.chat) applyChat(d.chat)
         } catch {}
     }, [applyChat])
@@ -257,6 +273,8 @@ export function SupportButton() {
 
     /** Previous problem is over → fresh chat, fresh form (name/phone prefilled). */
     const startNewChat = () => {
+        // tell the server the old chat is done, so it doesn't come back on another device
+        fetch("/api/support/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ session_id: getSid(), action: "dismiss" }) }).catch(() => {})
         localStorage.setItem(SID_KEY, newSid())
         setIntake(null)
         setForm((f) => ({ ...f, category: "" }))
