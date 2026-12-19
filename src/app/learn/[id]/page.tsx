@@ -60,6 +60,7 @@ export default function LearnPage() {
     const [videoStartTime, setVideoStartTime] = useState(0)
     const [isSheetOpen, setIsSheetOpen] = useState(false)
     const [fileMediaUrl, setFileMediaUrl] = useState<string>("")
+    const [holdInfo, setHoldInfo] = useState<any>(null)
 
     useEffect(() => {
         if (currentLesson?.type === 'file' && id && currentLesson?.id) {
@@ -125,6 +126,11 @@ export default function LearnPage() {
 
                 if ((!enrollmentSnap.exists() || enrollmentSnap.data()?.status === "refunded") && !isPreviewMode) {
                     router.push(`/restricted-access?reason=course&courseId=${id}`)
+                    return
+                }
+
+                if (enrollmentSnap.exists() && enrollmentSnap.data()?.status === "on_hold" && !isPreviewMode) {
+                    setHoldInfo(enrollmentSnap.data()?.hold || {})
                     return
                 }
 
@@ -250,6 +256,43 @@ export default function LearnPage() {
 
     if (isLoading) {
         return <LessonPlayerSkeleton />
+    }
+
+    if (holdInfo) {
+        const waText = encodeURIComponent(`السلام عليكم، أنا ${profile?.full_name || "طالب"} في كورس "${course?.title || ""}" على منصة المنارة، واتستبعدت مؤقتاً بسبب: ${holdInfo.reason || ""}. عايز أتواصل مع حضرتك علشان أرجع.`)
+        return (
+            <div className="flex min-h-screen flex-col">
+                <Navbar />
+                <div className="flex flex-1 items-center justify-center p-6" dir="rtl">
+                    <div className="max-w-md w-full rounded-3xl border-2 border-amber-300 bg-amber-50 dark:bg-amber-950/30 p-8 text-center space-y-4 shadow-xl">
+                        <div className="text-5xl">⏸️</div>
+                        <h1 className="text-2xl font-black">تم استبعادك مؤقتاً من الكورس</h1>
+                        {course?.title && <p className="font-bold text-muted-foreground">{course.title}</p>}
+                        <div className="rounded-2xl bg-white dark:bg-background border p-4 text-right space-y-1">
+                            <div className="text-sm text-muted-foreground">السبب</div>
+                            <div className="font-bold text-lg">{holdInfo.reason || "—"}</div>
+                            {holdInfo.note && <div className="text-sm">{holdInfo.note}</div>}
+                        </div>
+                        <p className="text-sm text-muted-foreground">تواصل مع تيم المستر علشان توضح موقفك، وأول ما المستر يفك الاستبعاد هتقدر تكمّل من مكانك.</p>
+                        {holdInfo.contact_phone ? (
+                            <a
+                                href={`https://wa.me/${holdInfo.contact_phone}?text=${waText}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="flex items-center justify-center gap-2 w-full rounded-2xl bg-[#25D366] hover:bg-[#1ebe5b] text-white font-black py-3 text-lg"
+                            >
+                                تواصل مع تيم المستر (واتساب)
+                            </a>
+                        ) : (
+                            <p className="text-sm font-bold text-amber-800">رقم التواصل مش متاح حالياً، تواصل مع الدعم.</p>
+                        )}
+                        <Button variant="outline" className="w-full" onClick={() => router.push("/dashboard")}>
+                            رجوع
+                        </Button>
+                    </div>
+                </div>
+            </div>
+        )
     }
 
 

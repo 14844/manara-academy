@@ -22,7 +22,9 @@ import {
     Activity,
     UserMinus,
     MessageSquare,
-    CheckCircle
+    CheckCircle,
+    PauseCircle,
+    PlayCircle
 } from "lucide-react"
 import { toast } from "sonner"
 import { Progress } from "@/components/ui/progress"
@@ -39,6 +41,7 @@ import { Label } from "@/components/ui/label"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { AnalyticsSkeleton } from "@/components/skeletons"
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog"
 
 export default function StudentProfilePage() {
     const { studentId } = useParams()
@@ -55,6 +58,9 @@ export default function StudentProfilePage() {
     const [currentExamData, setCurrentExamData] = useState<any>(null)
     const [gradingScores, setGradingScores] = useState<Record<string, number>>({})
     const [isSubmittingGrade, setIsSubmittingGrade] = useState(false)
+    const [holdOpen, setHoldOpen] = useState(false)
+    const [holdReason, setHoldReason] = useState<"homework" | "absence" | "other">("homework")
+    const [holdText, setHoldText] = useState("")
 
     useEffect(() => {
         const unsubscribe = onAuthStateChanged(auth, (user) => {
@@ -243,6 +249,30 @@ export default function StudentProfilePage() {
         }
     }
 
+    const onHold = enrollments.some((e) => e.status === "on_hold")
+
+    const handleHold = async (action: "hold" | "release") => {
+        setIsActionLoading(true)
+        try {
+            const res = await fetch("/api/instructor/students/hold", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ studentId: studentId as string, action, reasonType: holdReason, reasonText: holdText }),
+            })
+            const data = await res.json().catch(() => ({}))
+            if (!res.ok) throw new Error(data.error || "فشل تنفيذ الإجراء")
+            toast.success(action === "hold" ? "تم استبعاد الطالب مؤقتاً" : "تم فك الاستبعاد المؤقت")
+            if (data.warnNoPhone) toast.warning("رقم موبايلك مش مسجل في البروفايل، فالطالب مش هيقدر يتواصل معاك على واتساب")
+            setHoldOpen(false)
+            setHoldText("")
+            if (instructor?.uid) fetchStudentData(instructor.uid)
+        } catch (error: any) {
+            toast.error(error.message || "حدث خطأ")
+        } finally {
+            setIsActionLoading(false)
+        }
+    }
+
     if (isLoading) {
         return <AnalyticsSkeleton />
     }
@@ -290,15 +320,33 @@ export default function StudentProfilePage() {
                                     <Mail className="h-3.5 w-3.5" />
                                     {studentProfile?.email}
                                 </Badge>
-                                <Badge variant="outline" className="gap-1.5 px-3 py-1 text-xs border-primary/30 text-primary">
-                                    <Activity className="h-3.5 w-3.5" />
-                                    طالب نشط
-                                </Badge>
+                                {onHold ? (
+                                    <Badge variant="outline" className="gap-1.5 px-3 py-1 text-xs border-amber-400 text-amber-600">
+                                        <PauseCircle className="h-3.5 w-3.5" />
+                                        مستبعد مؤقتاً
+                                    </Badge>
+                                ) : (
+                                    <Badge variant="outline" className="gap-1.5 px-3 py-1 text-xs border-primary/30 text-primary">
+                                        <Activity className="h-3.5 w-3.5" />
+                                        طالب نشط
+                                    </Badge>
+                                )}
                             </div>
                         </div>
                     </div>
                 </div>
-                <div className="flex gap-3">
+                <div className="flex gap-3 flex-wrap">
+                    {onHold ? (
+                        <Button variant="outline" className="gap-2 px-6 rounded-xl border-emerald-500 text-emerald-600 hover:bg-emerald-50" onClick={() => handleHold("release")} disabled={isActionLoading}>
+                            <PlayCircle className="h-4 w-4" />
+                            فك الاستبعاد المؤقت
+                        </Button>
+                    ) : (
+                        <Button variant="outline" className="gap-2 px-6 rounded-xl border-amber-500 text-amber-600 hover:bg-amber-50" onClick={() => setHoldOpen(true)} disabled={isActionLoading || enrollments.length === 0}>
+                            <PauseCircle className="h-4 w-4" />
+                            استبعاد الطالب مؤقتاً
+                        </Button>
+                    )}
                     <Button variant="destructive" className="gap-2 px-6 rounded-xl hover:shadow-lg transition-all" onClick={handleKick} disabled={isActionLoading}>
                         {isActionLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <UserMinus className="h-4 w-4" />}
                         استبعاد من الكورسات
@@ -536,6 +584,42 @@ export default function StudentProfilePage() {
                     </SheetFooter>
                 </SheetContent>
             </Sheet>
+
+            <Dialog open={holdOpen} onOpenChange={setHoldOpen}>
+                <DialogContent className="font-arabic" dir="rtl">
+                    <DialogHeader>
+                        <DialogTitle>استبعاد {studentProfile?.full_name} مؤقتاً</DialogTitle>
+                        <DialogDescription>الطالب مش هيقدر يفتح كورساتك لحد ما تفك الاستبعاد، وهيظهرله السبب وزرار يتواصل معاك على واتساب.</DialogDescription>
+                    </DialogHeader>
+                    <div className="space-y-2">
+                        {([
+                            ["homework", "لم يسلّم الواجب"],
+                            ["absence", "متأخر عدد كبير من الحصص"],
+                            ["other", "سبب آخر"],
+                        ] as const).map(([k, label]) => (
+                            <button
+                                key={k}
+                                type="button"
+                                onClick={() => setHoldReason(k)}
+                                className={`w-full text-right rounded-xl border-2 px-4 py-3 font-bold transition ${holdReason === k ? "border-amber-500 bg-amber-50 text-amber-900" : "border-muted hover:border-amber-300"}`}
+                            >
+                                {label}
+                            </button>
+                        ))}
+                        <Label className="pt-2 block">{holdReason === "other" ? "اكتب السبب" : "ملاحظة للطالب (اختياري)"}</Label>
+                        <Textarea value={holdText} onChange={(e) => setHoldText(e.target.value)} maxLength={300} placeholder={holdReason === "other" ? "مثلاً: لم يحضر الامتحان الشهري" : "مثلاً: سلّم واجب الحصة 5 وكلمني"} />
+                    </div>
+                    <DialogFooter className="gap-2">
+                        <Button className="bg-amber-600 hover:bg-amber-700" onClick={() => handleHold("hold")} disabled={isActionLoading || (holdReason === "other" && holdText.trim().length < 3)}>
+                            {isActionLoading && <Loader2 className="h-4 w-4 animate-spin ml-2" />}
+                            استبعاد مؤقت
+                        </Button>
+                        <Button variant="outline" onClick={() => setHoldOpen(false)}>
+                            إلغاء
+                        </Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
         </div>
     )
 }
