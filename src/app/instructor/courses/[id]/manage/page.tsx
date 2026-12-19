@@ -364,9 +364,9 @@ export default function ManageCoursePage() {
                                                                             <DialogTitle>رفع ملف تعليمي</DialogTitle>
                                                                         </DialogHeader>
                                                                         <FileUploader
-                                                                            label="اختر الملف (PDF, Zip, etc...)"
+                                                                            label="اختر الملف (PDF أو Word أو صورة)"
                                                                             folder="files"
-                                                                            accept=".pdf,.doc,.docx,.zip,.rar"
+                                                                            accept=".pdf,.doc,.docx,.png,.jpg,.jpeg,.webp"
                                                                             courseId={id as string}
                                                                             onUploadComplete={(url) => {
                                                                                 const newModules = [...modules]

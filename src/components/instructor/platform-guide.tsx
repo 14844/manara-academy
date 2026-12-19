@@ -1,38 +1,367 @@
+"use client"
+
+import { useState } from "react"
 import Link from "next/link"
 import {
     BookOpen,
-    ShieldCheck,
+    Layers,
+    Video,
+    FileText,
     ClipboardCheck,
+    ClipboardPaste,
     PlayCircle,
+    PenLine,
     Users,
     FileBarChart,
-    TrendingUp,
     MessagesSquare,
-    Wallet,
+    Share2,
     Ticket,
-    FlaskConical,
+    TrendingUp,
+    Wallet,
     Crown,
+    ShieldCheck,
+    FlaskConical,
+    Settings,
     Home,
     Send,
     PencilRuler,
+    ChevronLeft,
+    Lightbulb,
 } from "lucide-react"
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog"
 
-/** The platform catalog for teachers: what Manara is (and isn't), every tool, what it's for and where it lives. */
+/**
+ * The platform catalog for teachers. Every card opens step-by-step instructions using the exact
+ * button names on the screens. Shown in the welcome tour (compact) and at /instructor/guide.
+ */
+type Feature = {
+    id: string
+    Icon: React.ComponentType<{ className?: string }>
+    title: string
+    what: string
+    why: string
+    href?: string
+    tint: string
+    steps: string[]
+    notes?: string[]
+}
 
-export const GUIDE_FEATURES = [
-    { Icon: BookOpen, title: "كورسات منظمة", what: "وحدات ودروس فيديو وملفات PDF بترتيب إنت تحدده، والطالب بيفتح الدرس اللي بعده لما يخلص اللي قبله.", why: "الطالب يمشي بخطة واضحة بدل فيديوهات متفرقة على جروبات.", href: "/instructor/courses", tint: "bg-sky-500/10 text-sky-600 dark:text-sky-400" },
-    { Icon: ShieldCheck, title: "حماية المحتوى", what: "علامة مائية باسم الطالب على الفيديو، والحساب مربوط بأجهزة الطالب فمينفعش يتشارك.", why: "مجهودك ميتسرقش ومحدش يتفرج ببلاش.", tint: "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400" },
-    { Icon: ClipboardCheck, title: "امتحانات وواجبات", what: "اختيار من متعدد بيتصحح لوحده، ومقالي بتصححه إنت وتكتب ملاحظتك. الطالب بيشوف نتيجته وأخطاءه، وتقدر تسمحله يعيد.", why: "تعرف مستوى كل طالب من غير ورق ولا تصحيح يدوي للاختياري.", href: "/instructor/grading", tint: "bg-violet-500/10 text-violet-600 dark:text-violet-400" },
-    { Icon: PlayCircle, title: "أسئلة جوه الفيديو", what: "سؤال بيظهر للطالب في دقيقة معينة من الشرح ولازم يجاوب علشان يكمل.", why: "تتأكد إنه مركز فعلاً مش سايب الفيديو شغال.", href: "/instructor/courses", tint: "bg-amber-500/10 text-amber-600 dark:text-amber-400" },
-    { Icon: Users, title: "ملف لكل طالب", what: "تقدّمه في الكورس، درجاته، محاولاته، طلباته، وتقدر توقف حسابه مؤقتاً (مثلاً مسلّمش الواجب).", why: "صورة كاملة عن كل طالب في مكان واحد.", href: "/instructor/students", tint: "bg-rose-500/10 text-rose-600 dark:text-rose-400" },
-    { Icon: FileBarChart, title: "تقارير أولياء الأمور", what: "تقرير فردي أو جماعي بمستوى الطالب ودرجاته، وتبعته لولي الأمر على الواتساب.", why: "ولي الأمر مطمن، وده بيخلّي الطالب يكمل معاك.", href: "/instructor/reports", tint: "bg-teal-500/10 text-teal-600 dark:text-teal-400" },
-    { Icon: TrendingUp, title: "الإحصائيات", what: "أداء كل كورس، المشتركين، الإيرادات، والكوبونات اللي اتستخدمت.", why: "تعرف إيه اللي ماشي كويس وتاخد قرارك بالأرقام.", href: "/instructor/analytics", tint: "bg-indigo-500/10 text-indigo-600 dark:text-indigo-400" },
-    { Icon: MessagesSquare, title: "دعم الطلاب وطلباتهم", what: "دعم آلي 24 ساعة + فريق دعم المنصة. أي شكوى تخص كورسك بتتحوّلك في نفس المحادثة في (طلبات الطلاب).", why: "إنت مش مضطر ترد على كل حاجة، وبيوصلك بس اللي يخصك.", href: "/instructor/requests", tint: "bg-cyan-500/10 text-cyan-600 dark:text-cyan-400" },
-    { Icon: Wallet, title: "الدفع والأرباح", what: "الطالب بيشحن محفظته ويشترك، وأرباحك بتتحسب لوحدها وتسحبها من (المحفظة والسحب).", why: "مفيش تحصيل يدوي ولا كشوفات.", href: "/instructor/earnings", tint: "bg-lime-500/10 text-lime-700 dark:text-lime-400" },
-    { Icon: Ticket, title: "كوبونات خصم", what: "أكواد خصم لكورساتك تديها لطلاب معينين أو تنشرها.", why: "عروض بداية الموسم أو للطلاب المتفوقين.", href: "/instructor/coupons", tint: "bg-orange-500/10 text-orange-600 dark:text-orange-400" },
-    { Icon: FlaskConical, title: "مختبرات افتراضية", what: "تجارب علوم تفاعلية الطالب بيجربها بنفسه على المنصة.", why: "يفهم بإيده بدل ما يحفظ.", tint: "bg-fuchsia-500/10 text-fuchsia-600 dark:text-fuchsia-400" },
-    { Icon: Crown, title: "باقتك", what: "مميزات باقتك الحالية ومقارنة بالباقات التانية، وتقدر ترقّي وقت ما تحتاج.", why: "تدفع على قد ما بتستخدم.", href: "/instructor/plan", tint: "bg-yellow-500/10 text-yellow-700 dark:text-yellow-400" },
-] as const
+export const GUIDE_FEATURES: Feature[] = [
+    {
+        id: "new-course",
+        Icon: BookOpen,
+        title: "إنشاء كورس جديد",
+        what: "تعمل كورس ببياناته وسعره وغلافه وتبعته للمراجعة.",
+        why: "أول خطوة علشان يبقى عندك مكان طلابك يشتركوا فيه.",
+        href: "/instructor/courses/new",
+        tint: "bg-sky-500/10 text-sky-600 dark:text-sky-400",
+        steps: [
+            "من القائمة ادخل (كورساتي) واضغط (إنشاء كورس جديد)، أو اضغط (كورس جديد) فوق.",
+            "اكتب (عنوان الكورس) — 5 حروف على الأقل.",
+            "اكتب (وصف الكورس) — 20 حرف على الأقل، واشرح الطالب هيتعلم إيه.",
+            "اختار (المادة الدراسية) و(الصف الدراسي)، أو (غير مرتبط بصف) لو كورس عام.",
+            "اكتب (السعر) بالجنيه و(المدة) بالساعات.",
+            "غلاف الكورس (اختياري): اضغط (رفع غلاف الكورس) واختار صورة JPG أو PNG أو WEBP لحد 10 ميجا، وبعدين (بدء الرفع للسيرفر).",
+            "اضغط (المتابعة للمحتوى) واعمل الوحدات وأسماء الدروس بـ (إضافة وحدة جديدة) و +.",
+            "اضغط (مراجعة الكورس): الكورس بيتبعت للإدارة ويبقى (قيد المراجعة)، وبعد الموافقة يبقى (منشور).",
+        ],
+        notes: ["بعد ما تعمل الكورس كمّل المحتوى من (إدارة المحتوى والدروس) على كارت الكورس.", "السعر بيتقفل أول ما أول طالب يشترك، ولو محتاج تغيّره كلّم الدعم."],
+    },
+    {
+        id: "content",
+        Icon: Layers,
+        title: "الوحدات والدروس",
+        what: "تقسّم الكورس لوحدات، وجوه كل وحدة فيديوهات وملفات وواجبات واختبارات.",
+        why: "الطالب يمشي بخطة واضحة خطوة بخطوة.",
+        href: "/instructor/courses",
+        tint: "bg-indigo-500/10 text-indigo-600 dark:text-indigo-400",
+        steps: [
+            "من (كورساتي) اضغط (إدارة المحتوى والدروس) على الكورس.",
+            "في تاب (المحتوى والدروس) اضغط (إضافة وحدة جديدة) واكتب اسم الوحدة مكان (وحدة جديدة).",
+            "تحت الوحدة اختار نوع الدرس: (فيديو) أو (ملف / ملخص) أو (واجب منزلي) أو (اختبار).",
+            "اكتب عنوان الدرس مكان (عنوان المحتوى) وكمّل بياناته (شوف كروت الفيديو والملفات والامتحانات).",
+            "مهم جداً: اضغط (حفظ التعديلات) فوق. مفيش حاجة بتتحفظ من غيرها.",
+        ],
+        notes: [
+            "لو الكورس مربوط بصف، الطالب مش هيفتح الدرس اللي بعده غير لما يخلص الامتحان أو الواجب اللي قبله (والامتحان لازم يجيب فيه 50% على الأقل).",
+            "زرار الحذف (🗑) بيمسح الوحدة أو الدرس على طول، فاتأكد قبل ما تدوس. ولو مسحت حاجة بالغلط اضغط (إلغاء التعديلات) قبل الحفظ.",
+            "ترتيب الوحدات والدروس حسب ما ضفتهم، فضيفهم بالترتيب اللي عايزه.",
+            "من تاب (المعلومات الأساسية) تعدّل العنوان والغلاف والوصف والمادة والصف.",
+        ],
+    },
+    {
+        id: "video",
+        Icon: Video,
+        title: "رفع الفيديوهات",
+        what: "ترفع فيديو الشرح من جهازك، أو تحط لينك يوتيوب.",
+        why: "الطالب يتفرج على شرحك جوه المنصة باسمه ومحمي.",
+        href: "/instructor/courses",
+        tint: "bg-rose-500/10 text-rose-600 dark:text-rose-400",
+        steps: [
+            "في إدارة الكورس، تحت الوحدة اضغط (فيديو) واكتب عنوان الدرس.",
+            "عندك طريقتين: تلصق لينك يوتيوب أو لينك مباشر في (مسار الفيديو / الرابط)، أو تضغط (رفع فيديو).",
+            "لو اخترت (رفع فيديو): اضغط (اختر ملف الفيديو) واختار الملف (MP4 أو WEBM أو MOV أو AVI، لحد 1 جيجا).",
+            "اضغط (بدء الرفع للسيرفر) واستنى شريط التقدم لحد ما يظهر (تم حفظ الملف بنجاح). متقفلش الصفحة وقت الرفع.",
+            "اكتب في (وصف الدرس) أي ملاحظات أو نقاط مهمة للطلاب (اختياري).",
+            "اضغط (حفظ التعديلات) فوق.",
+        ],
+        notes: ["لو الفيديو أكبر من 1 جيجا، اضغطه ببرنامج ضغط أو قسّمه لجزئين.", "تقدر تضيف أسئلة تظهر جوه الفيديو (شوف كارت أسئلة جوه الفيديو)."],
+    },
+    {
+        id: "files",
+        Icon: FileText,
+        title: "الملفات والملخصات",
+        what: "ترفع ملخصات PDF أو Word أو صور للطلاب.",
+        why: "الطالب يلاقي مذكرتك جنب الشرح.",
+        href: "/instructor/courses",
+        tint: "bg-amber-500/10 text-amber-600 dark:text-amber-400",
+        steps: [
+            "تحت الوحدة اضغط (ملف / ملخص) واكتب عنوانه.",
+            "اضغط (رفع ملف) واختار الملف: PDF أو Word أو صورة، لحد 100 ميجا.",
+            "أو الصق لينك في (رابط الملف / التحميل) لو الملف مرفوع في حتة تانية.",
+            "اكتب إرشادات للطالب في (وصف أو إرشادات الملف التعليمي) لو محتاج.",
+            "اضغط (حفظ التعديلات).",
+        ],
+        notes: ["ملفات ZIP و RAR مش مقبولة. ارفع PDF بدلها."],
+    },
+    {
+        id: "exams",
+        Icon: ClipboardCheck,
+        title: "الامتحانات والواجبات",
+        what: "اختيار من متعدد بيتصحح لوحده، ومقالي بتصححه إنت.",
+        why: "تعرف مستوى كل طالب من غير ورق.",
+        href: "/instructor/courses",
+        tint: "bg-violet-500/10 text-violet-600 dark:text-violet-400",
+        steps: [
+            "تحت الوحدة اضغط (اختبار) أو (واجب منزلي) واكتب العنوان.",
+            "للاختبار: حدد (مدة الاختبار بالدقائق). الواجب مالوش وقت.",
+            "اضغط (إدارة أسئلة الاختبار) أو (إدارة أسئلة الواجب).",
+            "اضغط (سؤال اختيار من متعدد) أو (سؤال مقالي).",
+            "اكتب السؤال، وتقدر تضيف صورة بـ (ضيف صورة). حدد (الدرجة).",
+            "في الاختيار من متعدد: اكتب الاختيارات (من 2 لـ 6) ودوس على الدايرة جنب الإجابة الصح.",
+            "تابع الشريط فوق: لازم يبقى (كله جاهز ✓) قبل ما تقفل.",
+            "اضغط (إغلاق وحفظ) وبعدين (حفظ التعديلات) في صفحة الكورس.",
+        ],
+        notes: [
+            "الطالب بيمتحن مرة واحدة بس، ونتيجته بتفضل ظاهرة له. لو حصله ظرف تقدر تسمحله يعيد من ملفه.",
+            "في المقالي، الطالب مش بيقدر يلصق إجابة جاهزة.",
+            "الإجابات الصح مش بتوصل لجهاز الطالب خالص، فمحدش يقدر يغش منها.",
+        ],
+    },
+    {
+        id: "bulk",
+        Icon: ClipboardPaste,
+        title: "لصق أسئلة كتير مرة واحدة",
+        what: "تلصق امتحان كامل مكتوب عندك بدل ما تكتب سؤال سؤال.",
+        why: "توفر وقت كبير في الامتحانات الطويلة.",
+        tint: "bg-teal-500/10 text-teal-600 dark:text-teal-400",
+        steps: [
+            "افتح أسئلة الامتحان واضغط (الصق أسئلة كتير مرة واحدة).",
+            "كل سؤال في سطر، واختياراته في السطور اللي تحته.",
+            "حط علامة * جنب الاختيار الصح.",
+            "سيب سطر فاضي بين كل سؤال والتاني.",
+            "السؤال اللي مالوش اختيارات هيتعمل مقالي.",
+            "اضغط (ضيف الأسئلة)، وراجعها وعدّل الدرجات لو محتاج.",
+        ],
+        notes: ["مثال:\n1- عاصمة مصر هي؟\nأ) الإسكندرية\nب) القاهرة *\nج) أسوان\n\n2- اشرح أهمية نهر النيل."],
+    },
+    {
+        id: "video-questions",
+        Icon: PlayCircle,
+        title: "أسئلة جوه الفيديو",
+        what: "سؤال يظهر في دقيقة معينة من الفيديو، والفيديو يقف لحد ما الطالب يجاوب صح.",
+        why: "تتأكد إن الطالب مركز مش سايب الفيديو شغال.",
+        href: "/instructor/courses",
+        tint: "bg-orange-500/10 text-orange-600 dark:text-orange-400",
+        steps: [
+            "في درس الفيديو انزل لـ (أسئلة تفاعلية جوه الفيديو).",
+            "اضغط (شغّل الفيديو وحدد المكان) وشغّله لحد اللحظة اللي عايزها.",
+            "اضغط (ضيف سؤال عند اللحظة دي)، أو اضغط (+ سؤال) واكتب الوقت بنفسك (دقيقة:ثانية).",
+            "اكتب (نص السؤال) والاختيارات، ودوس على الدايرة جنب الإجابة الصح (الدايرة الخضرا).",
+            "اضغط (حفظ التعديلات).",
+        ],
+        notes: ["لو المعاينة مش متاحة للفيديو، اكتب الوقت بنفسك."],
+    },
+    {
+        id: "grading",
+        Icon: PenLine,
+        title: "تصحيح المقالي",
+        what: "تدي درجة لكل سؤال مقالي وتكتب ملاحظتك للطالب.",
+        why: "الطالب يعرف غلطه ويتعلم منه.",
+        href: "/instructor/grading",
+        tint: "bg-fuchsia-500/10 text-fuchsia-600 dark:text-fuchsia-400",
+        steps: [
+            "ادخل (تصحيح الإجابات) من القائمة.",
+            "اضغط (بدء التصحيح) على الإجابة اللي مستنية.",
+            "اقرا (إجابة الطالب) لكل سؤال، ولو ظهرت علامة لصق يبقى الطالب حاول يلصق إجابة.",
+            "اكتب الدرجة في (رصد الدرجة).",
+            "اكتب ملاحظتك في (ملاحظتك للطالب على السؤال ده). الطالب هيشوفها في المراجعة.",
+            "اضغط (اعتماد التصحيح وحفظ النتيجة).",
+        ],
+        notes: ["تقدر تصحح كمان من ملف الطالب بزرار (تصحيح الآن)."],
+    },
+    {
+        id: "students",
+        Icon: Users,
+        title: "ملف الطالب والإعادة والاستبعاد",
+        what: "تشوف كل حاجة عن الطالب، وتسمحله يعيد امتحان، أو توقفه مؤقتاً.",
+        why: "صورة كاملة عن كل طالب في مكان واحد.",
+        href: "/instructor/students",
+        tint: "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400",
+        steps: [
+            "ادخل (الطلاب) ودوّر بالاسم أو الإيميل أو الموبايل، واضغط (عرض الملف الكامل).",
+            "هتلاقي: تقدّمه في كورساتك، درجاته، رقمه ورقم ولي أمره، وطلبات الدعم والإعادات.",
+            "تسمحله يعيد امتحان: في (سجل الاختبارات والواجبات) اضغط (↻ اسمحله يعيد الامتحان)، اختار السبب، واضغط (اسمحله بمحاولة جديدة). نتيجته القديمة بتفضل محفوظة.",
+            "توقفه مؤقتاً (مثلاً مسلّمش الواجب): اضغط (استبعاد الطالب مؤقتاً)، اختار السبب واكتب ملاحظة، واضغط (استبعاد مؤقت). الطالب بيشوف السبب وزرار واتساب يكلّمك.",
+            "ترجّعه: اضغط (فك الاستبعاد المؤقت).",
+        ],
+        notes: ["(استبعاد من الكورسات) بيشيل الطالب نهائياً ومفيش رجوع، فاستخدمه بحذر.", "علشان زرار الواتساب يشتغل لازم رقمك يكون متسجل في حسابك."],
+    },
+    {
+        id: "reports",
+        Icon: FileBarChart,
+        title: "تقارير أولياء الأمور",
+        what: "تقرير بحضور الطالب وتقدّمه ودرجاته ومقارنته بالأول على الفصل.",
+        why: "ولي الأمر مطمن، والطالب بيكمل معاك.",
+        href: "/instructor/reports",
+        tint: "bg-cyan-500/10 text-cyan-600 dark:text-cyan-400",
+        steps: [
+            "ادخل (تقارير أولياء الأمور) واختار الكورس.",
+            "دوّر على الطالب واضغط (إنشاء تقرير للمستوى).",
+            "اكتب ملاحظة لولي الأمر لو حابب (اختياري).",
+            "اضغط (اعتماد وتوليد التقرير).",
+            "ابعته بـ (إرسال عبر واتساب) أو (إرسال عبر إيميل). ولي الأمر بيفتحه من غير حساب.",
+        ],
+        notes: [
+            "لينك التقرير شغال 30 يوم.",
+            "(تقرير كامل الصف) بيطلعلك تقرير لكل الطلاب تقدر تطبعه PDF.",
+            "التقارير الأسبوعية التلقائية متاحة في باقة النخبة.",
+        ],
+    },
+    {
+        id: "requests",
+        Icon: MessagesSquare,
+        title: "طلبات الطلاب (الدعم)",
+        what: "شكاوى طلابك اللي تخص كورسك بيحوّلهالك دعم المنصة في نفس المحادثة.",
+        why: "مش مضطر ترد على كل حاجة، بيوصلك بس اللي يخصك.",
+        href: "/instructor/requests",
+        tint: "bg-sky-500/10 text-sky-600 dark:text-sky-400",
+        steps: [
+            "ادخل (طلبات الطلاب). اللي مستنياك هتلاقيها في (مستنية ردك).",
+            "افتح الطلب واقرا المحادثة. لو فيه صور من الطالب هتظهرلك.",
+            "اكتب ردك في (اكتب ردك للطالب) واضغط إرسال. ولو عايز تكتب حاجة للدعم بس اختار (ملاحظة داخلية).",
+            "لو الطالب محتاج يعيد امتحان: اضغط (اسمح بإعادة امتحان)، اختار الامتحان والسبب.",
+            "لو الشكوى مش تبعك (مثلاً مشكلة دفع): اضغط (مش تبعي، رجّعه للمنصة) واكتب السبب.",
+            "لما تخلص اضغط (اقفل الطلب) واختار (اتحلت) أو (متحلتش).",
+        ],
+        notes: ["عندك 24 ساعة ترد. بعدها دعم المنصة يقدر يسترجع الطلب ويكمّل مع الطالب."],
+    },
+    {
+        id: "share",
+        Icon: Share2,
+        title: "إزاي طلابك يشتركوا",
+        what: "تبعت لينك الكورس، والطالب يعمل حساب ويدفع من محفظته.",
+        why: "مفيش تحصيل يدوي.",
+        href: "/instructor/courses",
+        tint: "bg-lime-500/10 text-lime-700 dark:text-lime-400",
+        steps: [
+            "من (كورساتي) افتح قايمة الكورس (⋮) واضغط (معاينة الصفحة).",
+            "انسخ لينك الصفحة وابعته على جروباتك وصفحاتك.",
+            "الطالب يفتح اللينك، يعمل حساب أو يدخل، ويشحن محفظته.",
+            "يضغط (الاشتراك وشراء الكورس الآن) ويأكد، ويبدأ على طول بـ (دخول للكورس).",
+        ],
+        notes: ["لو عندك كوبون، الطالب بيكتبه في (هل لديك كوبون خصم؟) قبل ما يشترك."],
+    },
+    {
+        id: "coupons",
+        Icon: Ticket,
+        title: "كوبونات الخصم",
+        what: "كود خصم بنسبة على كورس من كورساتك.",
+        why: "عروض بداية الموسم أو للطلاب المتفوقين.",
+        href: "/instructor/coupons",
+        tint: "bg-orange-500/10 text-orange-600 dark:text-orange-400",
+        steps: [
+            "ادخل (إدارة الكوبونات).",
+            "اكتب (كود الخصم)، مثلاً SAFWA20.",
+            "حدد (نسبة الخصم) من 1 لـ 100%.",
+            "حدد (أقصى عدد استخدام) — اختياري.",
+            "اختار الكورس من (تطبيق على كورس).",
+            "اضغط (تفعيل الكود الجديد). تقدر توقفه أو تمسحه في أي وقت.",
+        ],
+        notes: ["الكوبونات متاحة في باقة المحترف والنخبة.", "الكود لازم يكون مش مستخدم قبل كده على المنصة."],
+    },
+    {
+        id: "earnings",
+        Icon: TrendingUp,
+        title: "الإحصائيات والأرباح",
+        what: "مبيعاتك، عمولة المنصة، نصيبك، وأداء كل كورس.",
+        why: "تعرف إيه اللي ماشي كويس بالأرقام.",
+        href: "/instructor/earnings",
+        tint: "bg-indigo-500/10 text-indigo-600 dark:text-indigo-400",
+        steps: [
+            "(الإحصائيات): الطلاب الجدد، اللي دفعه الطلاب، عمولة المنصة، نصيبك، وأداء كل كورس والكوبونات المستخدمة.",
+            "(أرباحي): حدد الفترة من (من) و(إلى) وشوف المبيعات شهر بشهر ونصيبك من كل عملية.",
+        ],
+    },
+    {
+        id: "withdraw",
+        Icon: Wallet,
+        title: "سحب الأرباح",
+        what: "تطلب تحويل رصيدك.",
+        why: "فلوسك توصلك من غير كشوفات.",
+        href: "/instructor/withdrawals",
+        tint: "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400",
+        steps: [
+            "ادخل (المحفظة والسحب).",
+            "اضغط (طلب سحب الأرباح الآن).",
+            "راجع المبلغ واضغط (تأكيد إرسال الطلب).",
+            "الطلب بيبقى (قيد المراجعة)، والتحويل بيتم خلال 48 ساعة عمل، وبعدها يبقى (تم الدفع).",
+        ],
+        notes: ["الطلب بيسحب رصيدك كله.", "تقدر تطلب سحب مرة كل 7 أيام، وبشرط مفيش طلب لسه بيتراجع."],
+    },
+    {
+        id: "plan",
+        Icon: Crown,
+        title: "الباقات",
+        what: "البداية مجانية بعمولة 15%، المحترف 10% وفيه كوبونات، والنخبة 5% وفيها تقارير أسبوعية تلقائية.",
+        why: "كل ما تكبر عمولة المنصة بتقل.",
+        href: "/instructor/plan",
+        tint: "bg-yellow-500/10 text-yellow-700 dark:text-yellow-400",
+        steps: ["ادخل (باقتي).", "اختار عدد الشهور.", "اضغط (رقّي لباقة ...) وبعدين (إرسال الطلب).", "هنتواصل معاك للدفع، وبعدها الباقة تتفعل."],
+        notes: ["لو الباقة المدفوعة خلصت بترجع لباقة البداية تلقائياً."],
+    },
+    {
+        id: "protection",
+        Icon: ShieldCheck,
+        title: "حماية المحتوى",
+        what: "الفيديوهات عليها علامة مائية باسم الطالب، والحساب مربوط بأجهزته.",
+        why: "مجهودك ميتسرقش ومحدش يتفرج ببلاش.",
+        tint: "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400",
+        steps: ["الحماية شغالة لوحدها على كل كورساتك، مش محتاج تعمل حاجة."],
+    },
+    {
+        id: "labs",
+        Icon: FlaskConical,
+        title: "المختبرات الافتراضية",
+        what: "تجارب علوم تفاعلية الطالب بيجربها بنفسه.",
+        why: "يفهم بإيده بدل ما يحفظ.",
+        tint: "bg-fuchsia-500/10 text-fuchsia-600 dark:text-fuchsia-400",
+        steps: ["المختبرات متاحة لكل الطلاب على المنصة. ممكن تقولهم يجربوا التجربة بعد الشرح."],
+    },
+    {
+        id: "settings",
+        Icon: Settings,
+        title: "بياناتك والإعدادات",
+        what: "صورتك الشخصية، وبياناتك اللي بيشوفها الطلاب.",
+        why: "شكل احترافي قدام طلابك.",
+        href: "/instructor/settings",
+        tint: "bg-muted text-foreground",
+        steps: [
+            "ادخل (الإعدادات) واضغط على الصورة علشان تغيّرها.",
+            "الاسم والمادة والنبذة والإيميل والرقم بتتعدّل من إدارة المنصة: كلّمنا من زرار المحادثة واختار (الحساب والتفعيل).",
+        ],
+    },
+]
 
 export const GUIDE_STEPS = [
     { Icon: PencilRuler, title: "جهّز كورسك", text: "اعمل الكورس ونزّل الدروس والامتحانات، وابعته للمراجعة. بنراجعه ونفعّله في أسرع وقت." },
@@ -69,39 +398,83 @@ export function GuideSteps() {
     )
 }
 
+/** compact: icon + title only (welcome tour). Otherwise every card opens its step-by-step guide. */
 export function GuideFeatures({ compact }: { compact?: boolean }) {
+    const [open, setOpen] = useState<Feature | null>(null)
+    if (compact) {
+        return (
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                {GUIDE_FEATURES.map((f) => (
+                    <div key={f.id} className="rounded-xl border bg-card p-2.5 flex items-center gap-2">
+                        <span className={`h-8 w-8 shrink-0 rounded-lg flex items-center justify-center ${f.tint}`}>
+                            <f.Icon className="h-4 w-4" />
+                        </span>
+                        <span className="font-bold text-xs">{f.title}</span>
+                    </div>
+                ))}
+            </div>
+        )
+    }
     return (
-        <div className={`grid gap-3 ${compact ? "grid-cols-2 sm:grid-cols-3" : "sm:grid-cols-2 lg:grid-cols-3"}`}>
-            {GUIDE_FEATURES.map((f) => {
-                const body = (
-                    <>
+        <>
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                {GUIDE_FEATURES.map((f) => (
+                    <button key={f.id} type="button" onClick={() => setOpen(f)} className="text-right rounded-2xl border bg-card p-4 space-y-2 hover:shadow-sm hover:border-primary/40 transition">
                         <div className="flex items-center gap-2">
                             <span className={`h-9 w-9 shrink-0 rounded-xl flex items-center justify-center ${f.tint}`}>
                                 <f.Icon className="h-5 w-5" />
                             </span>
-                            <span className="font-black text-sm">{f.title}</span>
+                            <span className="font-black text-sm flex-1">{f.title}</span>
+                            <ChevronLeft className="h-4 w-4 text-muted-foreground" />
                         </div>
-                        {!compact && (
-                            <>
-                                <p className="text-xs leading-relaxed">{f.what}</p>
-                                <p className="text-xs text-muted-foreground leading-relaxed">
-                                    <b className="text-foreground">الهدف:</b> {f.why}
-                                </p>
-                            </>
-                        )}
-                    </>
-                )
-                const cls = `rounded-2xl border bg-card p-4 space-y-2 block ${"href" in f && f.href ? "hover:shadow-sm hover:border-primary/40 transition" : ""}`
-                return "href" in f && f.href && !compact ? (
-                    <Link key={f.title} href={f.href} className={cls}>
-                        {body}
-                    </Link>
-                ) : (
-                    <div key={f.title} className={cls}>
-                        {body}
-                    </div>
-                )
-            })}
-        </div>
+                        <p className="text-xs leading-relaxed">{f.what}</p>
+                        <p className="text-[11px] font-bold text-primary">{f.steps.length > 1 ? `${f.steps.length} خطوات — اضغط واعرف إزاي` : "اضغط واعرف أكتر"}</p>
+                    </button>
+                ))}
+            </div>
+
+            <Dialog open={!!open} onOpenChange={(o) => !o && setOpen(null)}>
+                <DialogContent className="font-arabic sm:max-w-2xl w-[calc(100%-1.5rem)] max-h-[88vh] overflow-y-auto" dir="rtl">
+                    {open && (
+                        <>
+                            <DialogHeader>
+                                <DialogTitle className="flex items-center gap-2 text-xl">
+                                    <span className={`h-9 w-9 rounded-xl flex items-center justify-center ${open.tint}`}>
+                                        <open.Icon className="h-5 w-5" />
+                                    </span>
+                                    {open.title}
+                                </DialogTitle>
+                                <DialogDescription className="text-right leading-relaxed">
+                                    {open.what} <b className="text-foreground">الهدف:</b> {open.why}
+                                </DialogDescription>
+                            </DialogHeader>
+                            <ol className="space-y-2.5">
+                                {open.steps.map((s, i) => (
+                                    <li key={i} className="flex gap-3 text-sm leading-relaxed">
+                                        <span className="h-6 w-6 shrink-0 rounded-full bg-primary/10 text-primary text-xs font-black flex items-center justify-center mt-0.5">{i + 1}</span>
+                                        <span>{s}</span>
+                                    </li>
+                                ))}
+                            </ol>
+                            {open.notes && open.notes.length > 0 && (
+                                <div className="rounded-xl bg-amber-500/10 p-3 space-y-1.5">
+                                    {open.notes.map((n, i) => (
+                                        <p key={i} className="text-xs leading-relaxed whitespace-pre-wrap flex gap-1.5">
+                                            <Lightbulb className="h-3.5 w-3.5 shrink-0 mt-0.5 text-amber-600" />
+                                            <span>{n}</span>
+                                        </p>
+                                    ))}
+                                </div>
+                            )}
+                            {open.href && (
+                                <Link href={open.href} onClick={() => setOpen(null)} className="inline-flex items-center justify-center w-full h-10 rounded-xl bg-primary text-primary-foreground text-sm font-bold">
+                                    روح للصفحة دي
+                                </Link>
+                            )}
+                        </>
+                    )}
+                </DialogContent>
+            </Dialog>
+        </>
     )
 }

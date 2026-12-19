@@ -693,7 +693,7 @@ export function SignupForm({ onSuccess, studentOnly }: { onSuccess?: () => void;
                                 render={({ field }) => (
                                     <FormItem className="space-y-1 sm:col-span-2">
                                         <FormLabel className="text-xs font-bold">
-                                            نبذة عنك <span className="text-muted-foreground font-normal">(اختياري، تقدر تكملها بعدين من الإعدادات)</span>
+                                            نبذة عنك <span className="text-muted-foreground font-normal">(اختياري)</span>
                                         </FormLabel>
                                         <FormControl>
                                             <Input placeholder="خبرتك، المدارس أو السناتر اللي درّست فيها..." {...field} className="h-10 rounded-xl" />

@@ -5,7 +5,7 @@ export default function InstructorGuidePage() {
         <div className="font-arabic space-y-6 max-w-6xl" dir="rtl">
             <div>
                 <h1 className="text-2xl font-black">دليل المنصة</h1>
-                <p className="text-sm text-muted-foreground">كل أدواتك، بتعمل إيه وهدفها إيه. ارجعله في أي وقت.</p>
+                <p className="text-sm text-muted-foreground">اضغط على أي ميزة وهتلاقي خطواتها بالظبط. ولو لسه محتاج مساعدة كلّمنا من زرار المحادثة.</p>
             </div>
             <GuideIdea />
             <section className="space-y-3">

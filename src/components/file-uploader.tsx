@@ -215,7 +215,7 @@ export function FileUploader({
                     <Upload className="h-8 w-8 text-muted-foreground mb-2" />
                     <p className="text-sm font-bold">{label}</p>
                     <p className="text-[10px] text-muted-foreground mt-1">
-                        {accept.includes('video') ? "MP4, MOV (بحد أقصى ٥ جيجابايت)" : "JPG, PNG (بحد أقصى ٥ ميجابايت)"}
+                        {accept.includes('video') ? "MP4, MOV (بحد أقصى ١ جيجابايت)" : "JPG, PNG (بحد أقصى ٥ ميجابايت)"}
                     </p>
                     <input
                         type="file"

@@ -77,6 +77,9 @@ export default function TicketsPage() {
     const [cat, setCat] = useState("all")
     const [q, setQ] = useState("")
     const [age, setAge] = useState<string>("all")
+    // ticket type: from a student (or visitor) or from a teacher
+    const [who, setWho] = useState<"all" | "student" | "instructor">("all")
+    const ofWho = (r: Row) => who === "all" || (who === "instructor" ? r.user_role === "instructor" : r.user_role !== "instructor")
 
     // support member: unassigned / mine / closed by me — admin: unassigned / with the team / closed
     const TABS: { k: Tab; label: string; color: string }[] = isAdmin
@@ -126,20 +129,21 @@ export default function TicketsPage() {
                     : r.status === "in_progress" && r.owner !== "instructor",
         [],
     )
-    const scoped = rows.filter((r) => member === "all" || r.assignee_id === member)
+    const scoped = rows.filter((r) => (member === "all" || r.assignee_id === member) && ofWho(r))
     const counts = useMemo(() => Object.fromEntries((["open", "mine", "in_progress", "teacher", "closed"] as Tab[]).map((k) => [k, scoped.filter((r) => inTab(r, k)).length])) as Record<Tab, number>, [scoped, inTab])
     const shown = scoped
         .filter(
             (r) =>
                 inTab(r, tab) &&
-                (cat === "all" || (cat === "from_teachers" ? r.user_role === "instructor" : cat === "from_students" ? r.user_role !== "instructor" : r.category === cat)) &&
+                (cat === "all" || r.category === cat) &&
                 (age === "all" || tab === "closed" || ageOf(r).k === age) &&
                 (!q || `${r.number} ${r.name} ${r.phone} ${r.subject}`.includes(q.trim())),
         )
         // open work: oldest first so the longest-waiting customers get handled first; closed: newest first
         .sort((a, b) => (tab === "closed" ? (b.closed_at || 0) - (a.closed_at || 0) : Number(!!b.overdue) - Number(!!a.overdue) || a.created_at - b.created_at))
     const overdueCount = rows.filter((r) => r.overdue).length
-    const unassignedAges = AGES.map((a) => ({ ...a, n: rows.filter((r) => r.status === "open" && ageOf(r).k === a.k).length }))
+    const unassignedAges = AGES.map((a) => ({ ...a, n: rows.filter((r) => r.status === "open" && ofWho(r) && ageOf(r).k === a.k).length }))
+    const whoCount = (k: "student" | "instructor") => rows.filter((r) => r.status !== "closed" && (k === "instructor" ? r.user_role === "instructor" : r.user_role !== "instructor")).length
     void me
 
     return (
@@ -195,9 +199,33 @@ export default function TicketsPage() {
                 </div>
             )}
 
+            <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs font-bold text-muted-foreground">نوع التذكرة:</span>
+                {(
+                    [
+                        { k: "all", label: "الكل", tone: "bg-primary text-primary-foreground" },
+                        { k: "student", label: `🎓 طلاب (${whoCount("student")} مفتوحة)`, tone: "bg-sky-600 text-white" },
+                        { k: "instructor", label: `🧑‍🏫 مدرسين (${whoCount("instructor")} مفتوحة)`, tone: "bg-indigo-600 text-white" },
+                    ] as const
+                ).map((o) => (
+                    <button
+                        key={o.k}
+                        onClick={() => {
+                            setWho(o.k)
+                            setCat("all")
+                        }}
+                        className={`rounded-full px-3.5 py-1.5 text-xs font-bold transition ${who === o.k ? o.tone : "bg-muted hover:bg-muted/70"}`}
+                    >
+                        {o.label}
+                    </button>
+                ))}
+            </div>
+
             {isAdmin && (
                 <div className="rounded-2xl border-2 bg-card p-3 space-y-2">
-                    <div className="text-xs font-bold text-muted-foreground">التذاكر اللي محدش استلمها، بقالها قد إيه مستنية</div>
+                    <div className="text-xs font-bold text-muted-foreground">
+                        التذاكر اللي محدش استلمها{who === "instructor" ? " (من المدرسين)" : who === "student" ? " (من الطلاب)" : ""}، بقالها قد إيه مستنية
+                    </div>
                     <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
                         {unassignedAges.map((a) => (
                             <button
@@ -265,22 +293,24 @@ export default function TicketsPage() {
                 <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="دوّر برقم التذكرة أو الاسم أو الموبايل" className="max-w-xs" />
                 <select value={cat} onChange={(e) => setCat(e.target.value)} className="border rounded-md px-3 text-sm bg-background">
                     <option value="all">كل التصنيفات</option>
-                    <option value="from_students">كل مشاكل الطلاب</option>
-                    <option value="from_teachers">كل مشاكل المدرسين</option>
-                    <optgroup label="مشاكل الطلاب">
-                        {STUDENT_TICKET_CATEGORIES.map((c) => (
-                            <option key={c.id} value={c.id}>
-                                {c.icon} {c.label}
-                            </option>
-                        ))}
-                    </optgroup>
-                    <optgroup label="مشاكل المدرسين">
-                        {INSTRUCTOR_TICKET_CATEGORIES.map((c) => (
-                            <option key={c.id} value={c.id}>
-                                {c.icon} {c.label}
-                            </option>
-                        ))}
-                    </optgroup>
+                    {who !== "instructor" && (
+                        <optgroup label="مشاكل الطلاب">
+                            {STUDENT_TICKET_CATEGORIES.map((c) => (
+                                <option key={c.id} value={c.id}>
+                                    {c.icon} {c.label}
+                                </option>
+                            ))}
+                        </optgroup>
+                    )}
+                    {who !== "student" && (
+                        <optgroup label="مشاكل المدرسين">
+                            {INSTRUCTOR_TICKET_CATEGORIES.map((c) => (
+                                <option key={c.id} value={c.id}>
+                                    {c.icon} {c.label}
+                                </option>
+                            ))}
+                        </optgroup>
+                    )}
                 </select>
             </div>
 
