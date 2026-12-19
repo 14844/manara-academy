@@ -12,6 +12,8 @@ import { appendChat, chatKey, chats, createTicket, publicChat, tickets } from "@
  */
 
 const N8N_TIMEOUT_MS = 25_000
+/** While a ticket waits for a support member, the AI reassures the customer at most once per this window. */
+const REASSURE_EVERY_MS = 90_000
 
 const KNOWLEDGE_BASE = [
     {
@@ -176,8 +178,23 @@ export async function POST(request: Request) {
                 return NextResponse.json({ mode: "closed", chat: publicChat(cur) })
             }
             if (cur?.state === "ticket") {
-                const next = await appendChat(memKey, [{ role: "user", text: message, by_name: cur.intake?.name }])
+                let next = await appendChat(memKey, [{ role: "user", text: message, by_name: cur.intake?.name }])
                 if (cur.ticket_id) await tickets().doc(cur.ticket_id).update({ last_customer_at: Date.now(), updated_at: Date.now() }).catch(() => {})
+                // Nobody took the ticket yet → the AI reassures the customer (never tries to solve, never re-escalates).
+                // Once a support member has it, the AI stays completely silent.
+                const lastBot = [...(cur.messages || [])].reverse().find((m: any) => m.role === "assistant")
+                if (!cur.agent_name && (!lastBot || Date.now() - lastBot.at > REASSURE_EVERY_MS)) {
+                    const first = String(cur.intake?.name || "").split(" ")[0]
+                    const ai = await askN8n({
+                        message: `[تعليمات من النظام: شكوى العميل اتحولت لفريق دعم المنصة برقم #${cur.ticket_number} ولسه محدش من الفريق استلمها. رد برسالة قصيرة (سطرين بالكتير) بالعامية المصرية تطمّنه باسمه "${first}" إن شكوته متسجلة وإن حد من الفريق هيرد عليه هنا في نفس المحادثة في أقرب وقت. متحاولش تحل المشكلة ومتطلبش منه بيانات ومتكتبش [[ESCALATE]].]\n\nرسالة العميل: ${message}`,
+                        session_id: memKey,
+                        user: { first_name: first || null, role: user?.role || "guest", complaint_category: cur.intake ? categoryLabel(cur.intake.category) : null },
+                    }).catch(() => null)
+                    const text =
+                        ai?.reply ||
+                        `${first ? `${first}، ` : ""}متقلقش 🙏 شكوتك رقم #${cur.ticket_number} متسجلة عند فريق دعم المنصة، وأول ما حد من الفريق يستلمها هيرد عليك هنا في نفس المحادثة.`
+                    next = await appendChat(memKey, [{ role: "assistant", text: text.slice(0, 600) }])
+                }
                 return NextResponse.json({ mode: "ticket", chat: publicChat(next) })
             }
         }

@@ -288,7 +288,7 @@ export function SupportButton() {
 
         setMessages((prev) => [...prev, { id: String(Date.now()), role: "user", text: query, time: fmtTime() }])
         setInputValue("")
-        setIsTyping(chatState === "bot")
+        setIsTyping(chatState === "bot" || (chatState === "ticket" && !agentName))
 
         try {
             const res = await fetch("/api/ai/support", {

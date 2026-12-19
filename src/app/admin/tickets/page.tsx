@@ -33,6 +33,26 @@ const ago =(ms: number) => {
     return `من ${Math.round(h / 24)} يوم`
 }
 
+/** How long the customer has been waiting (from when the ticket was opened). */
+const AGES = [
+    { k: "fresh", label: "أقل من ساعة", max: 60, card: "border-emerald-300", badge: "bg-emerald-100 text-emerald-800" },
+    { k: "warm", label: "من ساعة لـ 4 ساعات", max: 240, card: "border-yellow-400", badge: "bg-yellow-100 text-yellow-800" },
+    { k: "late", label: "من 4 لـ 24 ساعة", max: 1440, card: "border-orange-500", badge: "bg-orange-100 text-orange-800" },
+    { k: "overdue", label: "أكتر من يوم", max: Infinity, card: "border-red-600", badge: "bg-red-600 text-white" },
+] as const
+const ageOf = (r: { created_at: number }) => {
+    const mins = (Date.now() - r.created_at) / 60000
+    return AGES.find((a) => mins < a.max)!
+}
+const waited = (ms: number) => {
+    const m = Math.max(0, Math.floor((Date.now() - ms) / 60000))
+    if (m < 60) return `${m} دقيقة`
+    const h = Math.floor(m / 60)
+    if (h < 24) return `${h} ساعة${m % 60 ? ` و${m % 60} دقيقة` : ""}`
+    const d = Math.floor(h / 24)
+    return `${d} يوم${h % 24 ? ` و${h % 24} ساعة` : ""}`
+}
+
 type Tab = "open" | "mine" | "in_progress" | "closed"
 type Member = { uid: string; name: string; role: string; active: number; today: number; yesterday: number; before: number; total: number }
 
@@ -46,6 +66,7 @@ export default function TicketsPage() {
     const [tab, setTab] = useState<Tab>("open")
     const [cat, setCat] = useState("all")
     const [q, setQ] = useState("")
+    const [age, setAge] = useState<string>("all")
 
     // support member: unassigned / mine / closed by me — admin: unassigned / with the team / closed
     const TABS: { k: Tab; label: string; color: string }[] = isAdmin
@@ -88,8 +109,16 @@ export default function TicketsPage() {
     const scoped = rows.filter((r) => member === "all" || r.assignee_id === member)
     const counts = useMemo(() => Object.fromEntries((["open", "mine", "in_progress", "closed"] as Tab[]).map((k) => [k, scoped.filter((r) => inTab(r, k)).length])) as Record<Tab, number>, [scoped, inTab])
     const shown = scoped
-        .filter((r) => inTab(r, tab) && (cat === "all" || r.category === cat) && (!q || `${r.number} ${r.name} ${r.phone} ${r.subject}`.includes(q.trim())))
-        .sort((a, b) => (tab === "closed" ? (b.closed_at || 0) - (a.closed_at || 0) : 0))
+        .filter(
+            (r) =>
+                inTab(r, tab) &&
+                (cat === "all" || r.category === cat) &&
+                (age === "all" || tab === "closed" || ageOf(r).k === age) &&
+                (!q || `${r.number} ${r.name} ${r.phone} ${r.subject}`.includes(q.trim())),
+        )
+        // open work: oldest first so the longest-waiting customers get handled first; closed: newest first
+        .sort((a, b) => (tab === "closed" ? (b.closed_at || 0) - (a.closed_at || 0) : a.created_at - b.created_at))
+    const unassignedAges = AGES.map((a) => ({ ...a, n: rows.filter((r) => r.status === "open" && ageOf(r).k === a.k).length }))
     void me
 
     return (
@@ -145,6 +174,28 @@ export default function TicketsPage() {
                 </div>
             )}
 
+            {isAdmin && (
+                <div className="rounded-2xl border-2 bg-card p-3 space-y-2">
+                    <div className="text-xs font-bold text-muted-foreground">التذاكر اللي محدش استلمها، بقالها قد إيه مستنية</div>
+                    <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
+                        {unassignedAges.map((a) => (
+                            <button
+                                key={a.k}
+                                onClick={() => {
+                                    setTab("open")
+                                    setMember("all")
+                                    setAge(age === a.k ? "all" : a.k)
+                                }}
+                                className={`rounded-xl px-3 py-2 text-right border-2 ${a.card} ${age === a.k ? "ring-2 ring-primary" : ""}`}
+                            >
+                                <div className={`inline-block text-[11px] font-bold rounded-full px-2 ${a.badge}`}>{a.label}</div>
+                                <div className="text-2xl font-black">{a.n}</div>
+                            </button>
+                        ))}
+                    </div>
+                </div>
+            )}
+
             <div className={`grid gap-3 ${TABS.length === 3 ? "grid-cols-3" : "grid-cols-2 md:grid-cols-4"}`}>
                 {TABS.map((t) => (
                     <button key={t.k} onClick={() => setTab(t.k)} className={`rounded-2xl border-2 p-4 text-right transition ${tab === t.k ? "border-primary bg-primary/5 shadow" : "border-transparent bg-muted/40 hover:bg-muted"}`}>
@@ -176,8 +227,10 @@ export default function TicketsPage() {
                 <div className="grid md:grid-cols-2 xl:grid-cols-3 gap-4">
                     {shown.map((r) => {
                         const waiting = r.status !== "closed" && (r.last_customer_at || 0) > (r.last_agent_at || 0)
+                        const a = r.status === "closed" ? null : ageOf(r)
                         return (
-                            <Link key={r.id} href={`/admin/tickets/${r.id}`} className="rounded-2xl border-2 bg-card p-4 space-y-2.5 hover:border-primary hover:shadow-lg transition block">
+                            <Link key={r.id} href={`/admin/tickets/${r.id}`} className={`rounded-2xl border-2 bg-card p-4 space-y-2.5 hover:shadow-lg transition block ${a ? a.card : "hover:border-primary"}`}>
+                                {a && <div className={`text-[11px] font-black rounded-lg px-2 py-1 ${a.badge}`}>⏱ بقالها {waited(r.created_at)}</div>}
                                 <div className="flex items-center justify-between gap-2">
                                     <span className="font-black text-lg">#{r.number}</span>
                                     {waiting && (
