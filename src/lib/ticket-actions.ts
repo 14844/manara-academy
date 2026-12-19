@@ -163,7 +163,15 @@ export async function ticketAction(id: string, a: Actor, body: any, request?: Re
         if (action === "message") {
             if (!text) return err(400, "اكتب الرسالة");
             if (t.chat_key) await appendChat(t.chat_key, [{ role: "agent", text, by_name: a.name, by_team: team } as any], { agent_name: a.name });
-            await ref.update({ updated_at: now, last_agent_at: now, ...(a.side === "instructor" && !t.instructor_first_reply_at ? { instructor_first_reply_at: now } : {}) });
+            // first reply speed: per support member, measured from when they got the ticket
+            const firstOfMember = a.side === "platform" && !(t.agent_reply || {})[a.uid];
+            await ref.update({
+                updated_at: now,
+                last_agent_at: now,
+                ...(a.side === "instructor" && !t.instructor_first_reply_at ? { instructor_first_reply_at: now } : {}),
+                ...(firstOfMember ? { [`agent_reply.${a.uid}`]: Math.max(0, now - (t.assigned_at || t.created_at || now)) } : {}),
+                ...(a.side === "platform" && !t.first_agent_reply_at ? { first_agent_reply_at: now } : {}),
+            });
             title = `رد ${a.side === "instructor" ? "المدرس" : "الدعم"} على تذكرة #${t.number}`;
         } else if (action === "note") {
             if (text.length < 2) return err(400, "اكتب الملاحظة");

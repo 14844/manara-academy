@@ -27,7 +27,7 @@ interface ChatMessage {
     image?: string | null
 }
 type ChatState = "bot" | "ticket" | "closed"
-type ServerChat = { state: ChatState; intake: Intake | null; ticket_number: number | null; agent_name: string | null; messages: { role: Role; text: string; at: number; by_name: string | null; by_team?: string | null; image?: string | null }[] }
+type ServerChat = { state: ChatState; intake: Intake | null; ticket_number: number | null; agent_name: string | null; can_rate?: boolean; rating?: number | null; messages: { role: Role; text: string; at: number; by_name: string | null; by_team?: string | null; image?: string | null }[] }
 
 const TEACHER_SUGGESTIONS = [
     "إزاي أعمل كورس جديد؟ 🧑‍🏫",
@@ -213,11 +213,26 @@ export function SupportButton() {
         setChatState(c.state)
         setTicketNo(c.ticket_number)
         setAgentName(c.agent_name)
+        setRate((r) => ({ ...r, can: !!c.can_rate, done: c.rating || 0 }))
         const list: ChatMessage[] = c.messages.map((m, k) => ({ id: `s${k}_${m.at}`, role: m.role, text: m.text, time: fmtTime(m.at), by_name: m.by_name, by_team: m.by_team || null, image: m.image || null }))
         if (list.length > lastCount.current && lastCount.current > 0 && !openRef.current && list.slice(lastCount.current).some((m) => m.role === "agent" || m.role === "system")) setUnread(true)
         lastCount.current = list.length
         setMessages([WELCOME, ...(i ? [greeting(i)] : []), ...list])
     }, [])
+
+    // rating the help after the complaint is closed (once, optional)
+    const [rate, setRate] = useState({ can: false, done: 0, stars: 0, text: "", sending: false })
+    const sendRating = async () => {
+        if (!rate.stars || rate.sending) return
+        setRate((r) => ({ ...r, sending: true }))
+        try {
+            const res = await fetch("/api/support/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ session_id: getSid(), action: "rate", stars: rate.stars, text: rate.text }) })
+            if (!res.ok) throw new Error()
+            setRate((r) => ({ ...r, can: false, done: r.stars, sending: false }))
+        } catch {
+            setRate((r) => ({ ...r, sending: false }))
+        }
+    }
 
     const sync = useCallback(async () => {
         try {
@@ -240,6 +255,7 @@ export function SupportButton() {
                 setTicketNo(null)
                 setAgentName(null)
                 lastCount.current = 0
+                setRate({ can: false, done: 0, stars: 0, text: "", sending: false })
                 setMessages([WELCOME])
                 return
             }
@@ -275,6 +291,7 @@ export function SupportButton() {
         setTicketNo(null)
         setAgentName(null)
         setUnread(false)
+        setRate({ can: false, done: 0, stars: 0, text: "", sending: false })
         setInputValue("")
         lastCount.current = 0
         setMessages([WELCOME])
@@ -331,6 +348,7 @@ export function SupportButton() {
         setChatState("bot")
         setTicketNo(null)
         setAgentName(null)
+        setRate({ can: false, done: 0, stars: 0, text: "", sending: false })
         lastCount.current = 0
         setMessages([WELCOME])
     }
@@ -609,6 +627,28 @@ export function SupportButton() {
 
                             {closed ? (
                                 <div className="p-3 border-t bg-muted/30 space-y-2">
+                                    {rate.can ? (
+                                        <div className="rounded-xl bg-amber-500/10 p-2.5 space-y-2">
+                                            <p className="text-xs text-center font-bold">إيه رأيك في المساعدة اللي اتقدمتلك؟</p>
+                                            <div className="flex justify-center gap-1" dir="ltr">
+                                                {[1, 2, 3, 4, 5].map((n) => (
+                                                    <button key={n} type="button" aria-label={`${n} نجوم`} onClick={() => setRate((r) => ({ ...r, stars: n }))} className={`text-2xl leading-none transition ${n <= rate.stars ? "" : "grayscale opacity-30 hover:opacity-60"}`}>
+                                                        ⭐
+                                                    </button>
+                                                ))}
+                                            </div>
+                                            {rate.stars > 0 && (
+                                                <>
+                                                    <textarea value={rate.text} onChange={(e) => setRate((r) => ({ ...r, text: e.target.value.slice(0, 500) }))} rows={2} placeholder={rate.stars <= 3 ? "إيه اللي كان ممكن يبقى أحسن؟ (اختياري)" : "حابب تقول حاجة؟ (اختياري)"} className="w-full rounded-lg border bg-background p-2 text-xs resize-none" />
+                                                    <Button onClick={sendRating} disabled={rate.sending} size="sm" className="w-full h-9 font-bold">
+                                                        {rate.sending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : "ابعت التقييم"}
+                                                    </Button>
+                                                </>
+                                            )}
+                                        </div>
+                                    ) : rate.done ? (
+                                        <p className="text-[11px] text-center text-emerald-700 dark:text-emerald-400 font-bold">شكراً على تقييمك {"⭐".repeat(rate.done)}</p>
+                                    ) : null}
                                     <p className="text-[11px] text-center text-muted-foreground font-bold">المحادثة دي خلصت</p>
                                     <Button onClick={startNewChat} className="w-full h-11 font-bold gap-2">
                                         <RotateCcw className="h-4 w-4" /> ابدأ محادثة جديدة

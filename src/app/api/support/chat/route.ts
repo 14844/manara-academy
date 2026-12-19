@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { FieldPath } from "firebase-admin/firestore";
 import { checkRateLimitAsync, getClientIp } from "@/lib/rate-limiter";
 import { getServerAuth } from "@/lib/server-auth";
-import { addEvent, chatKey, chats, publicChat } from "@/lib/support-tickets";
+import { addEvent, chatKey, chats, publicChat, tickets } from "@/lib/support-tickets";
 
 /**
  * POST /api/support/chat { session_id, action? } — the widget restores its conversation (after refresh / reopening)
@@ -25,6 +25,36 @@ export async function POST(request: Request) {
     if (body?.action === "dismiss") {
         const ref = chats().doc(key);
         if ((await ref.get()).exists) await ref.set({ dismissed: true, dismissed_at: Date.now() }, { merge: true });
+        return NextResponse.json({ ok: true });
+    }
+
+    // rating after the complaint is closed: 1-5 stars + optional comment, once per chat
+    if (body?.action === "rate") {
+        const stars = Math.round(Number(body.stars));
+        if (!(stars >= 1 && stars <= 5)) return NextResponse.json({ error: "اختار من 1 لـ 5 نجوم" }, { status: 400 });
+        const text = String(body.text || "").replace(/[<>]/g, "").trim().slice(0, 500);
+        const ref = chats().doc(key);
+        const cur: any = (await ref.get()).data();
+        if (!cur || cur.state !== "closed" || !cur.ticket_id) return NextResponse.json({ error: "مفيش شكوى مقفولة تتقيّم" }, { status: 400 });
+        if (cur.rating) return NextResponse.json({ ok: true, already: true });
+        const at = Date.now();
+        const tSnap = await tickets().doc(cur.ticket_id).get();
+        const t: any = tSnap.data() || {};
+        const rating = {
+            stars,
+            text: text || null,
+            at,
+            by_role: t.user_role === "instructor" ? "instructor" : "student",
+            // credited to whoever closed it (support member, or the teacher if it was routed to them)
+            agent_id: t.closed_by || t.assignee_id || null,
+            agent_name: t.closed_by_name || t.assignee_name || null,
+            side: t.closed_by_side || (t.owner === "instructor" ? "instructor" : "platform"),
+        };
+        await ref.set({ rating }, { merge: true });
+        if (tSnap.exists) {
+            await tSnap.ref.update({ rating });
+            await addEvent(cur.ticket_id, { type: "rated", text: `العميل قيّم ${"⭐".repeat(stars)}${text ? ` — ${text}` : ""}`, by_name: cur.intake?.name, meta: { stars } });
+        }
         return NextResponse.json({ ok: true });
     }
 

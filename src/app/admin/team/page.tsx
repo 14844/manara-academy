@@ -1,5 +1,6 @@
 "use client"
 
+import { SupportTeamStats } from "@/components/admin/support-team-stats"
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { Card, CardContent } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
@@ -358,6 +359,8 @@ export default function AdminTeamPage() {
                 <StatTile title="حسابات موقوفة" value={stats.suspended} icon={Ban} color="text-red-600" />
                 <StatTile title="إجراءات آخر 7 أيام" value={stats.actions7} icon={Activity} color="text-blue-600" />
             </div>
+
+            <SupportTeamStats />
 
             <div className="grid gap-4">
                 {filteredMembers.length === 0 ? (

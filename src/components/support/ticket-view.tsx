@@ -398,6 +398,7 @@ export function TicketView({ id, side }: { id: string; side: "platform" | "instr
                                     <Row label="المدة كلها" value={dur(t.created_at, t.closed_at)} />
                                     <Row label="اللي حصل" value={t.resolution} block />
                                     {t.resolution_public && <Row label="اتقال للطالب" value={t.resolution_public} block />}
+                                    <Row label="تقييم العميل" value={t.rating ? `${"⭐".repeat(t.rating.stars)} (${t.rating.stars}/5)${t.rating.text ? ` — ${t.rating.text}` : ""}` : "لسه مقيّمش"} block={!!t.rating?.text} />
                                     <Row label="الطالب شاف القفل" value={notified ? `أيوه • ${fmt(notified.at)}` : "لسه"} />
                                 </>
                             )}

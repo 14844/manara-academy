@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getActiveServerAuth, logRouteFailure } from "@/lib/server-auth";
 import { adminDb } from "@/lib/firebase/admin";
 import { logServerActivity } from "@/lib/server-activity-logger";
+import { checkPayout } from "@/lib/payout-methods";
 
 export async function POST(request: Request) {
     const user = await getActiveServerAuth(request);
@@ -20,6 +21,11 @@ export async function POST(request: Request) {
 
         if (!Number.isFinite(parsedAmount) || netAmount <= 0) {
             return NextResponse.json({ error: "المبلغ المطلوب سحبه غير صالح" }, { status: 400 });
+        }
+        // where the money goes (InstaPay / wallet / bank) — checked here, saved on the request and remembered for next time
+        const payout = checkPayout(body.payout);
+        if (typeof payout === "string") {
+            return NextResponse.json({ error: payout }, { status: 400 });
         }
 
         // The platform commission is taken at sale time (see /api/courses/enroll), so the wallet
@@ -75,6 +81,7 @@ export async function POST(request: Request) {
             t.set(profilePrivateRef, {
                 wallet_balance: Math.round((currentBalance - netAmount) * 100) / 100,
                 last_withdrawal_request_at: new Date().toISOString(),
+                payout_method: payout,
                 updated_at: new Date().toISOString(),
             }, { merge: true });
 
@@ -86,6 +93,7 @@ export async function POST(request: Request) {
                 amount: netAmount,
                 commission: 0,
                 net_amount: netAmount,
+                payout,
                 status: "pending",
                 requested_at: new Date().toISOString(),
                 created_at: new Date().toISOString(),
@@ -108,6 +116,7 @@ export async function POST(request: Request) {
                 request_id: withdrawalRef.id,
                 amount: netAmount,
                 net_amount: netAmount,
+                payout_method: payout.method,
             },
         });
 

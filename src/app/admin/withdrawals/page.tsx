@@ -1,6 +1,7 @@
 "use client"
 
 import { useState, useEffect, useRef } from "react"
+import { payoutLabel } from "@/lib/payout-methods"
 import { db } from "@/lib/firebase/config"
 import { 
     collection, 
@@ -304,7 +305,19 @@ export default function AdminWithdrawalsPage() {
                                                     year: 'numeric'
                                                 })}
                                             </td>
-                                            <td className="p-4 font-black text-primary">{withdrawalAmount(req).toLocaleString()} ج.م</td>
+                                            <td className="p-4">
+                                                <div className="font-black text-primary">{withdrawalAmount(req).toLocaleString()} ج.م</div>
+                                                {req.payout?.method ? (
+                                                    <div className="mt-1 text-[11px] text-zinc-600 leading-relaxed">
+                                                        <b>{payoutLabel(req.payout.method)}</b>
+                                                        {req.payout.bank_name ? ` — ${req.payout.bank_name}` : ""}
+                                                        <div dir="ltr" className="text-right font-mono select-all">{req.payout.account}</div>
+                                                        <div>باسم: {req.payout.account_name}</div>
+                                                    </div>
+                                                ) : (
+                                                    <div className="mt-1 text-[11px] text-zinc-400">طريقة الاستلام مش متحددة (طلب قديم)</div>
+                                                )}
+                                            </td>
                                             <td className="p-4 text-center">
                                                 {req.status === 'pending' && <Badge className="bg-orange-50 text-orange-600 border-orange-200">معلق</Badge>}
                                                 {req.status === 'paid' && <Badge className="bg-green-50 text-green-600 border-green-200">تم الدفع</Badge>}

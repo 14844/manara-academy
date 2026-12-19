@@ -54,6 +54,9 @@ export function publicChat(d: any) {
         intake: d?.intake || null,
         ticket_number: d?.ticket_number || null,
         agent_name: d?.agent_name || null,
+        // closed complaint → the customer can rate the help they got, once
+        can_rate: d?.state === "closed" && !!d?.ticket_id && !d?.rating,
+        rating: d?.rating?.stars || null,
         messages: (Array.isArray(d?.messages) ? d.messages : []).map((m: ChatMsg) => ({ role: m.role, text: m.text, at: m.at, by_name: m.by_name || null, by_team: m.by_team || null, image: m.image || null })),
     };
 }

@@ -13,6 +13,8 @@ import { Textarea } from "@/components/ui/textarea"
 import {
     Plus,
     Trash2,
+    ChevronUp,
+    ChevronDown,
     Video,
     FileText,
     LayoutDashboard,
@@ -157,7 +159,41 @@ export default function ManageCoursePage() {
         setModules(newModules)
     }
 
+    // order = what students see and the order lessons unlock in
+    const moveModule = (mIdx: number, dir: -1 | 1) => {
+        const to = mIdx + dir
+        if (to < 0 || to >= modules.length) return
+        const next = [...modules]
+        ;[next[mIdx], next[to]] = [next[to], next[mIdx]]
+        setModules(next)
+    }
+    const moveItem = (mIdx: number, iIdx: number, dir: -1 | 1) => {
+        const next = [...modules]
+        const lessons = [...(next[mIdx].lessons || [])]
+        const to = iIdx + dir
+        if (to >= 0 && to < lessons.length) {
+            ;[lessons[iIdx], lessons[to]] = [lessons[to], lessons[iIdx]]
+            next[mIdx] = { ...next[mIdx], lessons }
+        } else {
+            // past the edge of the unit → move it to the end / start of the neighbouring unit
+            const target = mIdx + dir
+            if (target < 0 || target >= next.length) return
+            const [item] = lessons.splice(iIdx, 1)
+            const tl = [...(next[target].lessons || [])]
+            if (dir === 1) tl.unshift(item)
+            else tl.push(item)
+            next[mIdx] = { ...next[mIdx], lessons }
+            next[target] = { ...next[target], lessons: tl }
+            toast.info(`اتنقل لـ "${next[target].title}"`)
+        }
+        setModules(next)
+    }
+    const confirmDelete = (what: string) =>
+        confirm(`متأكد إنك عايز تمسح ${what}؟\n\nالمسح بيتنفذ لما تدوس (حفظ التعديلات). لو غيّرت رأيك قبل الحفظ اضغط (إلغاء التعديلات).`)
+
     const removeItem = (mIdx: number, itemIdx: number) => {
+        const it = modules[mIdx]?.lessons?.[itemIdx]
+        if (!confirmDelete(`"${it?.title || "الدرس ده"}"`)) return
         const newModules = [...modules]
         newModules[mIdx].lessons = newModules[mIdx].lessons.filter((_: any, i: number) => i !== itemIdx)
         setModules(newModules)
@@ -231,11 +267,21 @@ export default function ManageCoursePage() {
                                             className="font-bold border-none bg-transparent focus-visible:ring-0 text-lg"
                                         />
                                     </div>
-                                    <Button variant="ghost" size="icon" className="text-destructive" onClick={() => {
-                                        setModules(modules.filter((_, i) => i !== mIdx))
-                                    }}>
-                                        <Trash2 className="h-4 w-4" />
-                                    </Button>
+                                    <div className="flex items-center gap-0.5 shrink-0">
+                                        <Button variant="ghost" size="icon" className="h-8 w-8" disabled={mIdx === 0} onClick={() => moveModule(mIdx, -1)} title="طلّع الوحدة لفوق">
+                                            <ChevronUp className="h-4 w-4" />
+                                        </Button>
+                                        <Button variant="ghost" size="icon" className="h-8 w-8" disabled={mIdx === modules.length - 1} onClick={() => moveModule(mIdx, 1)} title="نزّل الوحدة لتحت">
+                                            <ChevronDown className="h-4 w-4" />
+                                        </Button>
+                                        <Button variant="ghost" size="icon" className="text-destructive" title="احذف الوحدة" onClick={() => {
+                                            const n = module.lessons?.length || 0
+                                            if (!confirmDelete(`وحدة "${module.title}"${n ? ` وكل اللي فيها (${n} درس)` : ""}`)) return
+                                            setModules(modules.filter((_, i) => i !== mIdx))
+                                        }}>
+                                            <Trash2 className="h-4 w-4" />
+                                        </Button>
+                                    </div>
                                 </CardHeader>
                                 <CardContent className="p-6 space-y-4">
                                     {module.lessons.map((item: any, iIdx: number) => (
@@ -265,7 +311,13 @@ export default function ManageCoursePage() {
                                                                 item.type === 'assignment' ? "واجب" : "اختبار"}
                                                     </Badge>
                                                 </div>
-                                                <Button variant="ghost" size="icon" className="text-destructive shrink-0" onClick={() => removeItem(mIdx, iIdx)}>
+                                                <Button variant="ghost" size="icon" className="h-8 w-8 shrink-0" disabled={mIdx === 0 && iIdx === 0} onClick={() => moveItem(mIdx, iIdx, -1)} title="لفوق">
+                                                    <ChevronUp className="h-4 w-4" />
+                                                </Button>
+                                                <Button variant="ghost" size="icon" className="h-8 w-8 shrink-0" disabled={mIdx === modules.length - 1 && iIdx === module.lessons.length - 1} onClick={() => moveItem(mIdx, iIdx, 1)} title="لتحت">
+                                                    <ChevronDown className="h-4 w-4" />
+                                                </Button>
+                                                <Button variant="ghost" size="icon" className="text-destructive shrink-0" title="احذف الدرس" onClick={() => removeItem(mIdx, iIdx)}>
                                                     <Trash2 className="h-4 w-4" />
                                                 </Button>
                                             </div>

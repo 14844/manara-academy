@@ -1,6 +1,7 @@
 "use client"
 
 import { useState, useEffect, useRef } from "react"
+import { PAYOUT_METHODS, payoutLabel } from "@/lib/payout-methods"
 import { auth, db } from "@/lib/firebase/config"
 import { escapeHtml } from "@/lib/escape-html"
 import { 
@@ -56,6 +57,8 @@ export default function InstructorWithdrawalsPage() {
     const [showRequestModal, setShowRequestModal] = useState(false)
     const [selectedRequest, setSelectedRequest] = useState<any>(null)
     const [showReceipt, setShowReceipt] = useState(false)
+    const [amount, setAmount] = useState("")
+    const [payout, setPayout] = useState<{ method: string; account: string; account_name: string; bank_name: string }>({ method: "", account: "", account_name: "", bank_name: "" })
     const printRef = useRef<HTMLDivElement>(null)
 
     useEffect(() => {
@@ -102,6 +105,10 @@ export default function InstructorWithdrawalsPage() {
             
             // The wallet already holds your share: commission was taken per sale (see /instructor/earnings).
             setBalance({ net: Number(currentNet) || 0 })
+            setAmount(String(Number(currentNet) > 0 ? Number(currentNet) : ""))
+            // remember the last payout method the teacher used
+            const pm = profileData.payout_method
+            if (pm?.method) setPayout({ method: pm.method, account: pm.account || "", account_name: pm.account_name || "", bank_name: pm.bank_name || "" })
 
             // Note: We can also fetch from the 'transactions' collection for exact history
             // but for immediate UI fix, using wallet_balance is most accurate to the actual money.
@@ -164,12 +171,15 @@ export default function InstructorWithdrawalsPage() {
         setIsSubmitting(true)
         try {
             const instructorId = user.uid
-            const netAmount = balance.net
+            const netAmount = Math.round(Number(amount) * 100) / 100
+            if (!Number.isFinite(netAmount) || netAmount <= 0) throw new Error("اكتب المبلغ اللي عايز تسحبه")
+            if (netAmount > balance.net) throw new Error("المبلغ أكبر من رصيدك")
+            if (!payout.method) throw new Error("اختار هتستلم الفلوس إزاي")
 
             const res = await fetch("/api/instructor/withdrawals/request", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ net_amount: netAmount }),
+                body: JSON.stringify({ net_amount: netAmount, payout }),
             })
 
             const data = await res.json().catch(() => ({}))
@@ -331,19 +341,51 @@ export default function InstructorWithdrawalsPage() {
                                             سيتم مراجعة الطلب وتحويل المبلغ خلال 48 ساعة عمل.
                                         </DialogDescription>
                                     </DialogHeader>
-                                    <div className="space-y-4 py-4">
-                                        <p className="text-sm text-muted-foreground">
-                                            هيتسحب رصيد محفظتك بالكامل. العمولة اتخصمت بالفعل وقت كل بيع، فمفيش أي خصم تاني على السحب.
-                                        </p>
-                                        <div className="flex justify-between p-4 bg-primary/10 text-primary border-2 border-primary/20 rounded-xl">
-                                            <span className="font-bold">المبلغ اللي هيتحول لك:</span>
-                                            <span className="text-2xl font-black">{balance.net.toLocaleString()} ج.م</span>
+                                    <div className="space-y-4 py-2">
+                                        <div className="space-y-1.5">
+                                            <div className="flex items-center justify-between text-sm">
+                                                <span className="font-bold">عايز تسحب كام؟</span>
+                                                <button type="button" className="text-xs font-bold text-primary" onClick={() => setAmount(String(balance.net))}>
+                                                    الرصيد كله ({balance.net.toLocaleString()} ج.م)
+                                                </button>
+                                            </div>
+                                            <div className="relative">
+                                                <input type="number" inputMode="decimal" min={1} max={balance.net} value={amount} onChange={(e) => setAmount(e.target.value)} className="w-full h-12 rounded-xl border bg-background px-4 text-xl font-black" />
+                                                <span className="absolute left-4 top-1/2 -translate-y-1/2 text-sm text-muted-foreground">ج.م</span>
+                                            </div>
+                                            {Number(amount) > balance.net && <p className="text-xs text-red-600">المبلغ أكبر من رصيدك</p>}
+                                            {Number(amount) > 0 && Number(amount) < balance.net && (
+                                                <p className="text-xs text-muted-foreground">هيفضل في محفظتك {(Math.round((balance.net - Number(amount)) * 100) / 100).toLocaleString()} ج.م</p>
+                                            )}
                                         </div>
+                                        <div className="space-y-1.5">
+                                            <span className="text-sm font-bold">هتستلم الفلوس إزاي؟</span>
+                                            <div className="grid grid-cols-3 gap-1.5">
+                                                {PAYOUT_METHODS.map((m) => (
+                                                    <button key={m.id} type="button" onClick={() => setPayout({ ...payout, method: m.id })} className={`rounded-xl px-2 py-2 text-xs font-bold transition ${payout.method === m.id ? "bg-primary text-primary-foreground" : "bg-muted hover:bg-muted/70"}`}>
+                                                        {m.label}
+                                                    </button>
+                                                ))}
+                                            </div>
+                                        </div>
+                                        {(() => {
+                                            const m = PAYOUT_METHODS.find((x) => x.id === payout.method)
+                                            if (!m) return null
+                                            const cls = "w-full h-10 rounded-xl border bg-background px-3 text-sm"
+                                            return (
+                                                <div className="space-y-2">
+                                                    {m.id === "bank" && <input value={payout.bank_name} onChange={(e) => setPayout({ ...payout, bank_name: e.target.value })} placeholder="اسم البنك" className={cls} />}
+                                                    <input dir="ltr" value={payout.account} onChange={(e) => setPayout({ ...payout, account: e.target.value })} placeholder={m.placeholder} aria-label={m.field} className={`${cls} text-left`} />
+                                                    <input value={payout.account_name} onChange={(e) => setPayout({ ...payout, account_name: e.target.value })} placeholder="اسم صاحب الحساب زي ما هو مسجل" className={cls} />
+                                                    <p className="text-[11px] text-muted-foreground">بنحفظ البيانات دي علشان المرة الجاية. العمولة اتخصمت وقت كل بيع، فمفيش أي خصم على السحب.</p>
+                                                </div>
+                                            )
+                                        })()}
                                     </div>
                                     <DialogFooter>
                                         <Button
                                             onClick={handleRequestWithdrawal}
-                                            disabled={isSubmitting || balance.net <= 0}
+                                            disabled={isSubmitting || balance.net <= 0 || !(Number(amount) > 0) || Number(amount) > balance.net || !payout.method}
                                             className="w-full font-bold"
                                         >
                                             {isSubmitting ? <Loader2 className="h-4 w-4 animate-spin ml-2" /> : null}
@@ -490,6 +532,12 @@ export default function InstructorWithdrawalsPage() {
                                 <span className="text-zinc-500">تاريخ الطلب:</span>
                                 <span>{selectedRequest?.requested_at && new Date(selectedRequest.requested_at).toLocaleDateString('ar-EG')}</span>
                             </div>
+                            {selectedRequest?.payout?.method && (
+                                <div className="row">
+                                    <span className="text-zinc-500">طريقة الاستلام:</span>
+                                    <span>{payoutLabel(selectedRequest.payout.method)} — {selectedRequest.payout.account}</span>
+                                </div>
+                            )}
                             <div className="row">
                                 <span className="text-zinc-500">تاريخ الدفع:</span>
                                 <span>{selectedRequest?.paid_at && new Date(selectedRequest.paid_at).toLocaleDateString('ar-EG')}</span>
