@@ -74,6 +74,14 @@ export async function POST(request: Request) {
 
         // After submitting: the answer key for this exam only, so the review can show the right answers.
         // Never while an attempt is running.
+        // The student's latest submitted attempt (so the result never depends on the page finding it itself)
+        if (action === "result") {
+            if (a?.status === "in_progress") return NextResponse.json({ submission: null });
+            const subs = await adminDb.collection("submissions").where("student_id", "==", uid).where("course_id", "==", courseId).where("lesson_id", "==", String(lessonId)).get();
+            const latest = subs.docs.map((d) => d.data()).sort((x, y) => (y.attempt || 1) - (x.attempt || 1))[0] || null;
+            return NextResponse.json({ submission: latest });
+        }
+
         if (action === "review") {
             if (a?.status === "in_progress") return NextResponse.json({ error: "الامتحان لسه شغال" }, { status: 409 });
             const subs = await adminDb.collection("submissions").where("student_id", "==", uid).where("course_id", "==", courseId).where("lesson_id", "==", String(lessonId)).limit(1).get();

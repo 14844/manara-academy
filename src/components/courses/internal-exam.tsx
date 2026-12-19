@@ -38,7 +38,27 @@ interface InternalExamProps {
     initialSubmission?: any
 }
 
-export function InternalExam({ courseId, lessonId, examData, onComplete, type = 'exam', initialSubmission }: InternalExamProps) {
+export function InternalExam({ courseId, lessonId, examData, onComplete, type = 'exam', initialSubmission: propSubmission }: InternalExamProps) {
+    // The server is the source of truth for "did this student already submit": the page's own list is only a fast path.
+    const [serverSub, setServerSub] = useState<any>(null)
+    const [checked, setChecked] = useState(!!propSubmission)
+    useEffect(() => {
+        if (propSubmission) {
+            setChecked(true)
+            return
+        }
+        let alive = true
+        setChecked(false)
+        fetch("/api/courses/exams/attempt", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "result", courseId, lessonId }) })
+            .then((r) => r.json())
+            .then((d) => alive && d?.submission && setServerSub(d.submission))
+            .catch(() => {})
+            .finally(() => alive && setChecked(true))
+        return () => {
+            alive = false
+        }
+    }, [propSubmission, courseId, lessonId])
+    const initialSubmission = propSubmission || serverSub
     const [answers, setAnswers] = useState<Record<string, any>>(initialSubmission?.answers || {})
     const [isFinished, setIsFinished] = useState(!!initialSubmission)
     const [score, setScore] = useState(initialSubmission?.score || 0)
@@ -366,6 +386,14 @@ export function InternalExam({ courseId, lessonId, examData, onComplete, type = 
         )
     }
 
+
+    if (!checked) {
+        return (
+            <div className="flex justify-center p-16">
+                <Loader2 className="h-8 w-8 animate-spin text-primary" />
+            </div>
+        )
+    }
 
     return (
         <ExamRunner

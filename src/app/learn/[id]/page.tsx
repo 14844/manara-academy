@@ -54,7 +54,7 @@ export default function LearnPage() {
     const [progress, setProgress] = useState(0)
     const [submissions, setSubmissions] = useState<any[]>([])
     // several attempts can exist (teacher-granted retakes): the student sees the latest one
-    const latestSubmission = (lessonId: string) => submissions.filter((s) => s.lesson_id === lessonId).sort((a, b) => (b.attempt || 1) - (a.attempt || 1))[0] || null
+    const latestSubmission = (lessonId: string) => submissions.filter((s) => String(s.lesson_id) === String(lessonId)).sort((a, b) => (b.attempt || 1) - (a.attempt || 1))[0] || null
     const [completedLessons, setCompletedLessons] = useState<string[]>([])
     const [profile, setProfile] = useState<any>(null)
     const [isCheckingRestrictions, setIsCheckingRestrictions] = useState(true)
@@ -206,7 +206,7 @@ export default function LearnPage() {
             const prev = flatLessons[i];
 
             if (prev.type === 'exam' || prev.type === 'assignment') {
-                const submission = submissions.find(s => s.lesson_id === prev.id)
+                const submission = submissions.find(s => String(s.lesson_id) === String(prev.id))
                 if (!submission) return true
                 if (prev.type === 'exam' && (submission.score || 0) < 50) return true
             }
