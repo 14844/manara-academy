@@ -524,7 +524,7 @@ export default function LearnPage() {
                                                 questions: currentLesson.questions
                                             }}
                                             type="assignment"
-                                            initialSubmission={course.grade_level ? latestSubmission(currentLesson.id) : null}
+                                            initialSubmission={latestSubmission(currentLesson.id)}
                                             onComplete={async (score) => {
                                                 await handleLessonComplete(currentLesson.id)
                                                 // Refresh submissions in LearnPage
@@ -561,7 +561,7 @@ export default function LearnPage() {
                                     questions: currentLesson.questions || []
                                 }}
                                 type="exam"
-                                initialSubmission={course.grade_level ? latestSubmission(currentLesson.id) : null}
+                                initialSubmission={latestSubmission(currentLesson.id)}
                                 onComplete={(score) => {
                                     handleLessonComplete(currentLesson.id)
                                     // Refresh submissions to unlock next

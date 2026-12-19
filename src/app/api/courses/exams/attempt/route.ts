@@ -100,7 +100,7 @@ export async function POST(request: Request) {
             }
             const { used, canStart } = await attemptsInfo(uid, String(courseId), String(lessonId));
             if (!canStart) {
-                return NextResponse.json({ error: "انت امتحنت الامتحان ده قبل كده. لو حصل ظرف كلّم المستر وهو يقدر يسمحلك بمحاولة تانية." }, { status: 400 });
+                return NextResponse.json({ error: "انت امتحنت الامتحان ده قبل كده ونتيجتك محفوظة. لو حصل ظرف كلّم الدعم من زرار المحادثة واطلب إعادة." }, { status: 400 });
             }
             const minutes = Math.min(600, Math.max(1, parseInt(found.lesson.duration) || 30));
             const sid = randomUUID();

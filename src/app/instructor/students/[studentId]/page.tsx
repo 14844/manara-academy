@@ -58,6 +58,7 @@ export default function StudentProfilePage() {
     const [isGradingSheetOpen, setIsGradingSheetOpen] = useState(false)
     const [currentExamData, setCurrentExamData] = useState<any>(null)
     const [gradingScores, setGradingScores] = useState<Record<string, number>>({})
+    const [gradingNotes, setGradingNotes] = useState<Record<string, string>>({})
     const [isSubmittingGrade, setIsSubmittingGrade] = useState(false)
     const [holdOpen, setHoldOpen] = useState(false)
     const [retakeFor, setRetakeFor] = useState<any | null>(null)
@@ -101,6 +102,7 @@ export default function StudentProfilePage() {
                         }
                     })
                     setGradingScores(initialScores)
+                    setGradingNotes({ ...(sub.grading_notes || {}) })
                 }
             }
         } catch (error) {
@@ -114,34 +116,16 @@ export default function StudentProfilePage() {
         setIsSubmittingGrade(true)
 
         try {
-            // Recalculate total score
-            let totalPoints = 0
-            let earnedPoints = 0
-
-            currentExamData.questions.forEach((q: any) => {
-                const qPts = q.points || 1
-                totalPoints += qPts
-                if (q.type === 'essay') {
-                    earnedPoints += (gradingScores[q.id] || 0)
-                } else {
-                    if (selectedSubmission.answers[q.id] === q.correctAnswer) {
-                        earnedPoints += qPts
-                    }
-                }
+            // graded on the server: MCQ marks come from the private answer key the browser never has
+            const res = await fetch("/api/instructor/exams/grade", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ submissionId: selectedSubmission.id, scores: gradingScores, notes: gradingNotes }),
             })
+            const data = await res.json().catch(() => ({}))
+            if (!res.ok) throw new Error(data.error || "فشل")
 
-            const finalScore = totalPoints > 0 ? Math.round((earnedPoints / totalPoints) * 100) : 0
-
-            const subRef = doc(db, "submissions", selectedSubmission.id)
-            await updateDoc(subRef, {
-                score: finalScore,
-                needs_grading: false,
-                grading_details: gradingScores,
-                graded_at: Timestamp.now(),
-                graded_by: instructor?.uid
-            })
-
-            toast.success("تم حفظ الدرجات وتحديث النتيجة!")
+            toast.success(`تم حفظ التصحيح! الدرجة النهائية ${data.score}%`)
             setIsGradingSheetOpen(false)
             fetchStudentData(instructor?.uid) // Refresh data
         } catch (error) {
@@ -595,14 +579,14 @@ export default function StudentProfilePage() {
                                             <h5 className="font-bold text-lg leading-relaxed">{q.text || "سؤال مقالي"}</h5>
                                             {(q.imageUrl || q.image_url) && (
                                                 <div className="mt-4 border rounded-lg overflow-hidden max-w-sm bg-white">
-                                                    <img src={q.imageUrl || q.image_url} alt="Question" className="w-full h-auto" />
+                                                    <img src={`/api/storage/sign?url=${encodeURIComponent(q.imageUrl || q.image_url || "")}&courseId=${encodeURIComponent(selectedSubmission.course_id)}`} alt="" className="w-full h-auto" />
                                                 </div>
                                             )}
                                         </CardHeader>
                                         <CardContent className="pt-6 space-y-4">
                                             <div className="space-y-2">
                                                 <Label className="text-xs font-bold text-muted-foreground">إجابة الطالب:</Label>
-                                                <div className="p-4 rounded-xl bg-zinc-50 border whitespace-pre-wrap text-sm leading-relaxed min-h-[100px]">
+                                                <div className="p-4 rounded-xl bg-muted/40 border whitespace-pre-wrap text-sm leading-relaxed min-h-[100px]">
                                                     {selectedSubmission.answers[q.id] || <span className="text-red-400 italic">لم يقم الطالب بالإجابة</span>}
                                                 </div>
                                                 <PasteFlag info={selectedSubmission.suspicious_paste?.[q.id]} />
@@ -617,6 +601,16 @@ export default function StudentProfilePage() {
                                                     value={gradingScores[q.id] || 0}
                                                     onChange={(e) => setGradingScores({ ...gradingScores, [q.id]: parseFloat(e.target.value) })}
                                                     className="font-bold text-lg h-12 border-2 focus:border-primary"
+                                                />
+                                            </div>
+                                            <div className="space-y-2">
+                                                <Label className="text-xs font-bold text-muted-foreground">ملاحظتك للطالب على السؤال ده (هيشوفها في المراجعة):</Label>
+                                                <textarea
+                                                    value={gradingNotes[q.id] || ""}
+                                                    onChange={(e) => setGradingNotes({ ...gradingNotes, [q.id]: e.target.value })}
+                                                    maxLength={1000}
+                                                    placeholder="مثلاً: فكرتك صح بس نسيت تذكر الخطوة التانية"
+                                                    className="w-full min-h-20 rounded-xl border-2 bg-background p-3 text-sm leading-relaxed outline-none focus:border-primary"
                                                 />
                                             </div>
                                         </CardContent>

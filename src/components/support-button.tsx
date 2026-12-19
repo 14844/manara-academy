@@ -171,6 +171,18 @@ export function SupportButton() {
     const openRef = useRef(false)
     openRef.current = isOpen && activeTab === "ai-chat"
 
+    // Other pages can open the chat on a topic: window.dispatchEvent(new CustomEvent("manara:support", { detail: { category: "exam" } }))
+    useEffect(() => {
+        const onOpen = (e: Event) => {
+            const cat = (e as CustomEvent<{ category?: string }>).detail?.category
+            setActiveTab("ai-chat")
+            setIsOpen(true)
+            if (cat) setForm((f) => (f.category ? f : { ...f, category: cat }))
+        }
+        window.addEventListener("manara:support", onOpen)
+        return () => window.removeEventListener("manara:support", onOpen)
+    }, [])
+
     /** The server is the source of truth: rebuild the view from it. */
     const applyChat = useCallback((c: ServerChat | null) => {
         if (!c) return

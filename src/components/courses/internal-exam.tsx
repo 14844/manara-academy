@@ -237,9 +237,15 @@ export function InternalExam({ courseId, lessonId, examData, onComplete, type = 
                                 {showReview ? "إخفاء المراجعة" : "راجع إجاباتك والتعليقات"}
                             </Button>
                         )}
-                        <Button className="w-full" asChild>
-                            <label className="cursor-pointer">العودة للدرس التالي</label>
-                        </Button>
+                        {!retake && (
+                            <button
+                                type="button"
+                                onClick={() => window.dispatchEvent(new CustomEvent("manara:support", { detail: { category: "exam" } }))}
+                                className="text-xs font-bold text-muted-foreground hover:text-primary transition"
+                            >
+                                حصل ظرف أثناء الامتحان؟ كلّم الدعم واطلب إعادة
+                            </button>
+                        )}
                     </CardFooter>
                 </Card>
 
@@ -295,8 +301,13 @@ export function InternalExam({ courseId, lessonId, examData, onComplete, type = 
                                                     {studentAnswer || "لا توجد إجابة"}
                                                 </div>
                                                 {!needsGrading && (
-                                                    <div className="mt-2 text-xs font-bold text-primary">
-                                                        تم التقييم بواسطة المدرس.
+                                                    <div className="rounded-xl bg-primary/10 p-3 space-y-1">
+                                                        <p className="text-xs font-black text-primary">
+                                                            ملاحظة {initialSubmission?.graded_by_name ? `المستر ${initialSubmission.graded_by_name}` : "المدرس"}
+                                                        </p>
+                                                        <p className="text-sm whitespace-pre-wrap leading-relaxed">
+                                                            {initialSubmission?.grading_notes?.[q.id] || "اتصحح من غير ملاحظات."}
+                                                        </p>
                                                     </div>
                                                 )}
                                             </div>
