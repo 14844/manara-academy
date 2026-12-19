@@ -326,7 +326,7 @@ export default function StudentProfilePage() {
 
             const completedLessons = curr.completed_lessons || []
             const finishedModules = courseData.modules.filter((mod: any) =>
-                mod.lessons && mod.lessons.length > 0 && mod.lessons.every((les: any) => completedLessons.includes(les.id))
+                mod.lessons && mod.lessons.length > 0 && mod.lessons.every((les: any) => completedLessons.map(String).includes(String(les.id)))
             )
             return acc + finishedModules.length
         }, 0)

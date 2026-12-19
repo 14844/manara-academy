@@ -17,9 +17,12 @@ export async function POST(request: Request) {
         }
 
         const body = await request.json();
-        const { courseId, lessonId } = body;
+        const { courseId } = body;
+        // lesson ids are numbers on most courses (Date.now() at creation), strings on some: store them as strings
+        const rawLesson = body?.lessonId;
+        const lessonId = typeof rawLesson === "number" && Number.isFinite(rawLesson) ? String(rawLesson) : typeof rawLesson === "string" ? rawLesson : "";
 
-        if (!courseId || typeof courseId !== "string" || !lessonId || typeof lessonId !== "string") {
+        if (!courseId || typeof courseId !== "string" || !/^[\w-]{1,80}$/.test(courseId) || !/^[\w-]{1,80}$/.test(lessonId)) {
             return NextResponse.json({ error: "Invalid parameters" }, { status: 400 });
         }
 

@@ -220,7 +220,7 @@ export default function LearnPage() {
 
     const handleLessonComplete = async (lessonId: string) => {
         try {
-            if (completedLessons.includes(lessonId)) {
+            if (completedLessons.map(String).includes(String(lessonId))) {
                 toast.info("هذا الدرس مكتمل بالفعل")
                 return
             }
