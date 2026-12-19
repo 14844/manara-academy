@@ -3,6 +3,7 @@ import { adminAuth, adminDb } from "@/lib/firebase/admin";
 import { DEFAULT_PLAN_ID } from "@/lib/plans";
 import { computeDeviceBinding } from "@/lib/device-binding";
 import { errorText, logServerActivity } from "@/lib/server-activity-logger";
+import { HEARD_FROM, STUDENT_RANGES } from "@/lib/instructor-onboarding";
 
 export async function POST(request: Request) {
     let actorUid = "guest";
@@ -19,8 +20,11 @@ export async function POST(request: Request) {
             gradeLevel,
             specialty,
             bio,
+            studentsRange,
+            heardFrom,
             deviceId,
         } = body;
+        const pick = (v: unknown, list: readonly { id: string }[]) => (typeof v === "string" && list.some((x) => x.id === v) ? v : null);
 
         if (!idToken) {
             return NextResponse.json({ error: "Missing authentication token" }, { status: 401 });
@@ -113,7 +117,9 @@ export async function POST(request: Request) {
                 ? [computeDeviceBinding(request, deviceId).boundDeviceId]
                 : [],
             // Every instructor starts on البداية (starter). A missing plan_id is also read as starter.
-            ...(safeRole === "instructor" ? { plan_id: DEFAULT_PLAN_ID, plan_expires_at: null } : {}),
+            ...(safeRole === "instructor"
+                ? { plan_id: DEFAULT_PLAN_ID, plan_expires_at: null, students_range: pick(studentsRange, STUDENT_RANGES), heard_from: pick(heardFrom, HEARD_FROM) }
+                : {}),
             created_at: now,
             updated_at: now,
         });

@@ -136,6 +136,7 @@ export function getHomeRouteForRole(role: unknown): string {
 /** Admin-area routes and the permission each one requires. Longest prefix wins. */
 export const ADMIN_ROUTE_PERMISSIONS: { href: string; permission: Permission }[] = [
     { href: "/admin/kpis", permission: "analytics.view" },
+    { href: "/admin/instructor-insights", permission: "analytics.view" },
     { href: "/admin/logs", permission: "logs.view" },
     { href: "/admin/courses", permission: "courses.review" },
     { href: "/admin/users", permission: "users.view" },

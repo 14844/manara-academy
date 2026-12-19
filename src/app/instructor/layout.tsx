@@ -18,7 +18,8 @@ import {
     TrendingUp,
     Crown,
     Coins,
-    MessagesSquare
+    MessagesSquare,
+    Compass
 } from "lucide-react"
 import { InstructorPlanProvider } from "@/components/plans/instructor-plan-context"
 import { PlanIntroDialog } from "@/components/plans/plan-intro-dialog"
@@ -53,10 +54,12 @@ const sidebarItems = [
     { name: "أرباحي", href: "/instructor/earnings", icon: Coins },
     { name: "المحفظة والسحب", href: "/instructor/withdrawals", icon: Wallet },
     { name: "باقتي", href: "/instructor/plan", icon: Crown },
+    { name: "دليل المنصة", href: "/instructor/guide", icon: Compass },
     { name: "الإعدادات", href: "/instructor/settings", icon: Settings },
 ]
 
 import { StatusGuard } from "@/components/auth/status-guard"
+import { OnboardingGate } from "@/components/instructor/onboarding-gate"
 
 export default function InstructorLayout({
     children,
@@ -110,6 +113,7 @@ export default function InstructorLayout({
     return (
         <StatusGuard>
             <InstructorPlanProvider>
+            <OnboardingGate />
             <div className="flex min-h-screen bg-muted/30">
                 {/* Sidebar */}
                 <aside className="hidden w-64 border-l bg-background md:block">

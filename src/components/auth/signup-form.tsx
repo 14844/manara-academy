@@ -33,6 +33,8 @@ import {
     SelectValue
 } from "@/components/ui/select"
 import { Checkbox } from "@/components/ui/checkbox"
+import { STUDENT_RANGES, HEARD_FROM } from "@/lib/instructor-onboarding"
+import { SOURCE_STYLE } from "@/components/brand-icons"
 
 const ARAB_COUNTRIES = [
     { name: "مصر", code: "+20", flag: "🇪🇬" },
@@ -65,6 +67,8 @@ const signupSchema = z.object({
     parentPhone: z.string().optional(),
     specialty: z.string().optional(),
     bio: z.string().optional(),
+    studentsRange: z.string().optional(),
+    heardFrom: z.string().optional(),
     acceptPolicies: z.boolean().refine(val => val === true, {
         message: "يجب الموافقة على الشروط والأحكام وسياسة الخصوصية للمتابعة",
     }),
@@ -128,6 +132,12 @@ const signupSchema = z.object({
                 path: ["specialty"]
             });
         }
+        if (!data.studentsRange) {
+            ctx.addIssue({ code: z.ZodIssueCode.custom, message: "اختار عدد طلابك تقريباً", path: ["studentsRange"] });
+        }
+        if (!data.heardFrom) {
+            ctx.addIssue({ code: z.ZodIssueCode.custom, message: "قولنا عرفتنا منين", path: ["heardFrom"] });
+        }
         if (!data.bio) {
             ctx.addIssue({
                 code: z.ZodIssueCode.custom,
@@ -181,6 +191,8 @@ export function SignupForm({ onSuccess, studentOnly }: { onSuccess?: () => void;
             parentPhone: "",
             specialty: "",
             bio: "",
+            studentsRange: "",
+            heardFrom: "",
             acceptPolicies: false,
         },
     })
@@ -247,6 +259,8 @@ export function SignupForm({ onSuccess, studentOnly }: { onSuccess?: () => void;
                     gradeLevel: values.gradeLevel || null,
                     specialty: values.specialty || null,
                     bio: values.bio || null,
+                    studentsRange: values.role === "instructor" ? values.studentsRange || null : null,
+                    heardFrom: values.role === "instructor" ? values.heardFrom || null : null,
                     deviceId,
                 }),
             })
@@ -571,6 +585,57 @@ export function SignupForm({ onSuccess, studentOnly }: { onSuccess?: () => void;
                                         <FormControl>
                                             <Input placeholder="أخبرنا قليلاً عن خبرتك التعليمية..." {...field} className="h-10 rounded-xl" />
                                         </FormControl>
+                                        <FormMessage className="text-[11px]" />
+                                    </FormItem>
+                                )}
+                            />
+                            <FormField
+                                control={form.control}
+                                name="studentsRange"
+                                render={({ field }) => (
+                                    <FormItem className="space-y-1.5 sm:col-span-2">
+                                        <FormLabel className="text-xs font-bold">بتدرّس لكام طالب حالياً تقريباً؟</FormLabel>
+                                        <div className="flex flex-wrap gap-1.5">
+                                            {STUDENT_RANGES.map((r) => (
+                                                <button
+                                                    key={r.id}
+                                                    type="button"
+                                                    onClick={() => field.onChange(r.id)}
+                                                    className={`rounded-full px-3 py-1.5 text-xs font-bold transition ${field.value === r.id ? "bg-primary text-primary-foreground" : "bg-muted/70 hover:bg-muted text-foreground"}`}
+                                                >
+                                                    {r.label}
+                                                </button>
+                                            ))}
+                                        </div>
+                                        <FormMessage className="text-[11px]" />
+                                    </FormItem>
+                                )}
+                            />
+                            <FormField
+                                control={form.control}
+                                name="heardFrom"
+                                render={({ field }) => (
+                                    <FormItem className="space-y-1.5 sm:col-span-2">
+                                        <FormLabel className="text-xs font-bold">حضرتك عرفتنا منين؟</FormLabel>
+                                        <div className="grid grid-cols-3 sm:grid-cols-4 gap-1.5">
+                                            {HEARD_FROM.map((s) => {
+                                                const st = SOURCE_STYLE[s.id]
+                                                const on = field.value === s.id
+                                                return (
+                                                    <button
+                                                        key={s.id}
+                                                        type="button"
+                                                        onClick={() => field.onChange(s.id)}
+                                                        className={`flex flex-col items-center gap-1 rounded-xl p-2 text-[11px] font-bold transition ${on ? "bg-primary/10 ring-2 ring-primary" : "bg-muted/40 hover:bg-muted"}`}
+                                                    >
+                                                        <span className={`h-8 w-8 rounded-lg flex items-center justify-center ${st.tint}`}>
+                                                            <st.Icon className="h-4 w-4" />
+                                                        </span>
+                                                        {s.label}
+                                                    </button>
+                                                )
+                                            })}
+                                        </div>
                                         <FormMessage className="text-[11px]" />
                                     </FormItem>
                                 )}
