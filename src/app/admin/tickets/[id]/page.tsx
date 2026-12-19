@@ -22,6 +22,15 @@ const dur = (a: number, b: number) => {
 }
 const EV_LABEL: Record<string, string> = { created: "اتفتحت", assigned: "اتستلمت", note: "ملاحظة داخلية", closed: "اتقفلت", notified: "العميل شاف القفل" }
 
+function Row({ label, value, block }: { label: string; value?: React.ReactNode; block?: boolean }) {
+    return (
+        <div className={`py-2 ${block ? "space-y-0.5" : "flex items-start justify-between gap-3"}`}>
+            <dt className="text-xs text-muted-foreground shrink-0">{label}</dt>
+            <dd className={`font-bold text-xs ${block ? "whitespace-pre-wrap" : "text-left"}`}>{value || "—"}</dd>
+        </div>
+    )
+}
+
 export default function TicketPage() {
     const { id } = useParams<{ id: string }>()
     const [data, setData] = useState<{ ticket: any; messages: Msg[]; events: Ev[]; me: string; isAdmin: boolean; team?: { uid: string; name: string }[] } | null>(null)
@@ -96,6 +105,8 @@ export default function TicketPage() {
     const mine = t.assignee_id === data.me
     const closed = t.status === "closed"
     const notes = data.events.filter((e) => e.type === "note")
+    const firstReply = data.messages.find((m) => m.role === "agent")
+    const notified = data.events.find((e) => e.type === "notified")
     // one timeline: customer chat + internal notes (notes only visible here)
     const timeline: ({ kind: "msg" } & Msg | { kind: "note" } & Ev)[] = [
         ...data.messages.map((m) => ({ kind: "msg" as const, ...m })),
@@ -237,37 +248,55 @@ export default function TicketPage() {
                     )}
                 </div>
 
-                {/* Customer + history */}
+                {/* Details + history */}
                 <div className="space-y-3">
-                    <div className="rounded-2xl border-2 bg-card p-4 space-y-3 text-sm">
+                    <div className="rounded-2xl border bg-card p-4 space-y-3 text-sm">
                         <div>
                             <div className="text-[11px] text-muted-foreground font-bold">العميل</div>
                             <div className="font-black">{t.name}</div>
                             <div className="text-xs text-muted-foreground">{t.user_role === "guest" ? "زائر (مش مسجل)" : "عنده حساب على المنصة"}</div>
                         </div>
-                        <a href={`https://wa.me/2${t.phone}`} target="_blank" rel="noopener noreferrer" className="flex items-center gap-2 font-bold text-emerald-700" dir="ltr">
+                        <a href={`https://wa.me/2${t.phone}`} target="_blank" rel="noopener noreferrer" className="flex items-center gap-2 font-bold text-emerald-600" dir="ltr">
                             <Phone className="h-4 w-4" /> {t.phone}
                         </a>
-                        <div className="text-xs text-muted-foreground border-t pt-2">
-                            {t.reason === "user" ? "العميل طلب التحويل" : "الآلي حوّلها"} • {fmt(t.created_at)}
-                        </div>
-                        {closed && (
-                            <div className="border-t pt-2 space-y-1">
-                                <div className="text-[11px] text-muted-foreground font-bold">اللي حصل (بعد {dur(t.created_at, t.closed_at)})</div>
-                                <div className="whitespace-pre-wrap">{t.resolution}</div>
-                            </div>
-                        )}
                     </div>
 
-                    <div className="rounded-2xl border-2 bg-card p-4">
+                    <div className="rounded-2xl border bg-card p-4 text-sm">
+                        <div className="text-[11px] text-muted-foreground font-bold mb-2">تفاصيل التذكرة</div>
+                        <dl className="divide-y">
+                            <Row label="التصنيف" value={categoryLabel(t.category)} />
+                            <Row label="اتحولت للدعم" value={t.reason === "user" ? "العميل طلب" : "الآلي محلّهاش"} />
+                            <Row label="اتفتحت" value={fmt(t.created_at)} />
+                            <Row label="رسايل العميل" value={String(data.messages.filter((m) => m.role === "user").length)} />
+                            {t.assignee_name && <Row label="الماسكها" value={t.assignee_name} />}
+                            {t.assigned_by_name && <Row label="حوّلها" value={t.assigned_by_name} />}
+                            {t.assigned_at && <Row label="اتستلمت" value={`${fmt(t.assigned_at)} (بعد ${dur(t.created_at, t.assigned_at)})`} />}
+                            {firstReply && <Row label="أول رد من الدعم" value={`${fmt(firstReply.at)} (بعد ${dur(t.assigned_at || t.created_at, firstReply.at)} من الاستلام)`} />}
+                            {!closed && <Row label="مستنية بقالها" value={dur(t.created_at, Date.now())} />}
+                            {closed && (
+                                <>
+                                    <Row label="النتيجة" value={t.outcome === "unsolved" ? "❌ متحلتش" : "✅ اتحلت"} />
+                                    <Row label="قفلها" value={t.closed_by_name} />
+                                    <Row label="اتقفلت" value={`${fmt(t.closed_at)} (المدة كلها ${dur(t.created_at, t.closed_at)})`} />
+                                    <Row label="اللي حصل" value={t.resolution} block />
+                                    {t.resolution_public && <Row label="اتقال للعميل" value={t.resolution_public} block />}
+                                    <Row label="العميل شاف القفل" value={notified ? `أيوه • ${fmt(notified.at)}` : "لسه"} />
+                                </>
+                            )}
+                        </dl>
+                    </div>
+
+                    <div className="rounded-2xl border bg-card p-4">
                         <div className="text-[11px] text-muted-foreground font-bold mb-2">السجل</div>
-                        <ol className="space-y-2">
+                        <ol className="relative border-s ps-3 space-y-3">
                             {data.events
                                 .filter((e) => e.type !== "note")
                                 .map((e) => (
                                     <li key={e.id} className="text-xs">
+                                        <span className="absolute -start-1 mt-1 h-2 w-2 rounded-full bg-primary/60" />
                                         <b>{EV_LABEL[e.type] || e.type}</b>
-                                        {e.by_name ? ` • ${e.by_name}` : ""}
+                                        {e.by_name ? <span className="text-muted-foreground"> • {e.by_name}</span> : null}
+                                        {e.text && <div className="mt-0.5">{e.text}</div>}
                                         <div className="text-muted-foreground">{fmt(e.at)}</div>
                                     </li>
                                 ))}

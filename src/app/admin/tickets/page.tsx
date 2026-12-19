@@ -34,11 +34,12 @@ const ago =(ms: number) => {
 }
 
 /** How long the customer has been waiting (from when the ticket was opened). */
+// soft tints (readable in light and dark mode): tile = filled summary box, strip = side accent on ticket cards
 const AGES = [
-    { k: "fresh", label: "أقل من ساعة", max: 60, card: "border-emerald-300", badge: "bg-emerald-100 text-emerald-800" },
-    { k: "warm", label: "من ساعة لـ 4 ساعات", max: 240, card: "border-yellow-400", badge: "bg-yellow-100 text-yellow-800" },
-    { k: "late", label: "من 4 لـ 24 ساعة", max: 1440, card: "border-orange-500", badge: "bg-orange-100 text-orange-800" },
-    { k: "overdue", label: "أكتر من يوم", max: Infinity, card: "border-red-600", badge: "bg-red-600 text-white" },
+    { k: "fresh", label: "أقل من ساعة", max: 60, tile: "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300", strip: "border-s-emerald-500", badge: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300" },
+    { k: "warm", label: "من ساعة لـ 4 ساعات", max: 240, tile: "bg-amber-500/10 text-amber-700 dark:text-amber-300", strip: "border-s-amber-500", badge: "bg-amber-500/15 text-amber-700 dark:text-amber-300" },
+    { k: "late", label: "من 4 لـ 24 ساعة", max: 1440, tile: "bg-orange-500/10 text-orange-700 dark:text-orange-300", strip: "border-s-orange-500", badge: "bg-orange-500/15 text-orange-700 dark:text-orange-300" },
+    { k: "overdue", label: "أكتر من يوم", max: Infinity, tile: "bg-rose-500/15 text-rose-700 dark:text-rose-300", strip: "border-s-rose-500", badge: "bg-rose-500/20 text-rose-700 dark:text-rose-300" },
 ] as const
 const ageOf = (r: { created_at: number }) => {
     const mins = (Date.now() - r.created_at) / 60000
@@ -186,10 +187,10 @@ export default function TicketsPage() {
                                     setMember("all")
                                     setAge(age === a.k ? "all" : a.k)
                                 }}
-                                className={`rounded-xl px-3 py-2 text-right border-2 ${a.card} ${age === a.k ? "ring-2 ring-primary" : ""}`}
+                                className={`rounded-xl px-4 py-3 text-right transition hover:brightness-110 ${a.tile} ${age === a.k ? "ring-2 ring-current" : ""}`}
                             >
-                                <div className={`inline-block text-[11px] font-bold rounded-full px-2 ${a.badge}`}>{a.label}</div>
-                                <div className="text-2xl font-black">{a.n}</div>
+                                <div className="text-[11px] font-bold opacity-90">{a.label}</div>
+                                <div className="text-3xl font-black">{a.n}</div>
                             </button>
                         ))}
                     </div>
@@ -229,8 +230,8 @@ export default function TicketsPage() {
                         const waiting = r.status !== "closed" && (r.last_customer_at || 0) > (r.last_agent_at || 0)
                         const a = r.status === "closed" ? null : ageOf(r)
                         return (
-                            <Link key={r.id} href={`/admin/tickets/${r.id}`} className={`rounded-2xl border-2 bg-card p-4 space-y-2.5 hover:shadow-lg transition block ${a ? a.card : "hover:border-primary"}`}>
-                                {a && <div className={`text-[11px] font-black rounded-lg px-2 py-1 ${a.badge}`}>⏱ بقالها {waited(r.created_at)}</div>}
+                            <Link key={r.id} href={`/admin/tickets/${r.id}`} className={`rounded-2xl border bg-card p-4 space-y-2.5 hover:shadow-lg hover:border-primary/50 transition block ${a ? `border-s-4 ${a.strip}` : ""}`}>
+                                {a && <div className={`inline-block text-[11px] font-bold rounded-full px-2.5 py-0.5 ${a.badge}`}>⏱ بقالها {waited(r.created_at)}</div>}
                                 <div className="flex items-center justify-between gap-2">
                                     <span className="font-black text-lg">#{r.number}</span>
                                     {waiting && (
