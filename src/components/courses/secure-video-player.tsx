@@ -75,7 +75,11 @@ interface SecureVideoPlayerProps {
     userEmail?: string
     studentId?: string
     startTime?: number
+    /** Questions that pop up mid-video (public part only — answers are checked on the server). */
+    questions?: VideoQuestion[]
 }
+
+export type VideoQuestion = { id: string; time: number; question: string; options: string[] }
 
 /** فك تشفير الـ token القادم من الـ API */
 function decodeToken(token: string): string {
@@ -93,6 +97,7 @@ export function SecureVideoPlayer({
     userEmail,
     studentId,
     startTime = 0,
+    questions = [],
 }: SecureVideoPlayerProps) {
     // ── Refs ─────────────────────────────────────────────────────────────────
     const containerRef = useRef<HTMLDivElement>(null)
@@ -125,6 +130,14 @@ export function SecureVideoPlayer({
     const [ytReady, setYtReady] = useState(false)
     const [ytPlayerReady, setYtPlayerReady] = useState(false)
     const [diagInfo, setDiagInfo] = useState<string>("")
+
+    // ── In-video questions ───────────────────────────────────────────────────
+    const [solved, setSolved] = useState<Set<string> | null>(null)
+    const [activeQ, setActiveQ] = useState<VideoQuestion | null>(null)
+    const activeQRef = useRef<VideoQuestion | null>(null)
+    const [picked, setPicked] = useState<number | null>(null)
+    const [qState, setQState] = useState<"idle" | "checking" | "wrong" | "right">("idle")
+    const sortedQs = [...questions].sort((a, b) => a.time - b.time)
 
     // ── Derived ───────────────────────────────────────────────────────────────
     const youtubeId = ytVideoIdRef.current
@@ -495,7 +508,78 @@ export function SecureVideoPlayer({
     // ══════════════════════════════════════════════════════════════════════════
     // 8. أزرار التحكم
     // ══════════════════════════════════════════════════════════════════════════
+    // Load which questions this student already solved (server-side progress)
+    useEffect(() => {
+        setActiveQ(null)
+        activeQRef.current = null
+        if (!questions.length) {
+            setSolved(new Set())
+            return
+        }
+        setSolved(null)
+        fetch(`/api/courses/video-questions?courseId=${encodeURIComponent(courseId)}&lessonId=${encodeURIComponent(lessonId)}`, { cache: "no-store" })
+            .then((r) => (r.ok ? r.json() : { solved: [] }))
+            .then((d) => setSolved(new Set(d.solved || [])))
+            .catch(() => setSolved(new Set()))
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [courseId, lessonId, questions.length])
+
+    const seekRaw = (t: number) => {
+        if (ytPlayerRef.current && typeof ytPlayerRef.current.seekTo === "function") ytPlayerRef.current.seekTo(t, true)
+        else if (videoRef.current) videoRef.current.currentTime = t
+        setCurrentTime(t)
+    }
+
+    // Gate: the first unsolved question whose time has been reached (or skipped past) stops the video.
+    useEffect(() => {
+        if (!sortedQs.length || activeQRef.current) return
+        if (videoType !== "youtube" && videoType !== "direct") return
+        // still loading progress → just don't let playback run past the first question
+        if (!solved) {
+            if (currentTime + 0.3 >= sortedQs[0].time) pauseAny()
+            return
+        }
+        const pending = sortedQs.find((q) => !solved?.has(q.id))
+        if (!pending || currentTime + 0.3 < pending.time) return
+        pauseAny()
+        seekRaw(pending.time)
+        activeQRef.current = pending
+        setActiveQ(pending)
+        setPicked(null)
+        setQState("idle")
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [currentTime, solved, videoType])
+
+    const submitAnswer = async () => {
+        if (!activeQ || picked === null || qState === "checking") return
+        setQState("checking")
+        try {
+            const res = await fetch("/api/courses/video-questions", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ courseId, lessonId, questionId: activeQ.id, answer: picked }),
+            })
+            const d = await res.json().catch(() => ({}))
+            if (!res.ok) throw new Error(d.error)
+            if (d.correct) {
+                setQState("right")
+                setSolved(new Set(d.solved || []))
+                setTimeout(() => {
+                    activeQRef.current = null
+                    setActiveQ(null)
+                    if (ytPlayerRef.current) ytPlayerRef.current.playVideo()
+                    else videoRef.current?.play().catch(() => {})
+                }, 900)
+            } else {
+                setQState("wrong")
+            }
+        } catch {
+            setQState("idle")
+        }
+    }
+
     const togglePlay = useCallback(() => {
+        if (activeQRef.current) return
         if (youtubeId && ytPlayerRef.current) {
             if (isPlaying) ytPlayerRef.current.pauseVideo()
             else ytPlayerRef.current.playVideo()
@@ -750,6 +834,49 @@ export function SecureVideoPlayer({
                         preload="auto"
                         onContextMenu={(e) => e.preventDefault()}
                     />
+                </div>
+            )}
+
+            {/* ── In-video question popup ─────────────────────────────────── */}
+            {activeQ && !isBlocked && (
+                <div className="absolute inset-0 z-[150] bg-black/75 backdrop-blur-sm flex items-center justify-center p-3 font-arabic" dir="rtl" onClick={(e) => e.stopPropagation()}>
+                    <div className="w-full max-w-lg bg-background rounded-2xl shadow-2xl p-4 md:p-6 space-y-3 max-h-full overflow-y-auto">
+                        <div className="text-[11px] font-bold text-primary">❓ سؤال لازم تحله علشان تكمل الفيديو</div>
+                        <p className="font-bold text-sm md:text-base whitespace-pre-wrap">{activeQ.question}</p>
+                        <div className="grid gap-2">
+                            {activeQ.options.map((o, i) => (
+                                <button
+                                    key={i}
+                                    disabled={qState === "checking" || qState === "right"}
+                                    onClick={() => {
+                                        setPicked(i)
+                                        if (qState === "wrong") setQState("idle")
+                                    }}
+                                    className={`text-right text-sm rounded-xl border-2 px-3 py-2 transition ${picked === i ? (qState === "right" ? "border-emerald-500 bg-emerald-50 dark:bg-emerald-950" : qState === "wrong" ? "border-red-500 bg-red-50 dark:bg-red-950" : "border-primary bg-primary/10") : "border-border hover:border-primary/50"}`}
+                                >
+                                    {o}
+                                </button>
+                            ))}
+                        </div>
+                        {qState === "wrong" && <p className="text-xs font-bold text-red-600">إجابة غلط، فكّر تاني واختار إجابة تانية</p>}
+                        {qState === "right" && <p className="text-xs font-bold text-emerald-600">✅ إجابة صح! الفيديو هيكمل</p>}
+                        <div className="flex gap-2">
+                            <Button onClick={submitAnswer} disabled={picked === null || qState === "checking" || qState === "right" || qState === "wrong"} className="flex-1">
+                                {qState === "checking" ? <Loader2 className="h-4 w-4 animate-spin" /> : "تأكيد الإجابة"}
+                            </Button>
+                            <Button
+                                variant="outline"
+                                onClick={() => {
+                                    const back = Math.max(0, activeQ.time - 30)
+                                    activeQRef.current = null
+                                    setActiveQ(null)
+                                    seekRaw(back)
+                                }}
+                            >
+                                ارجع 30 ثانية
+                            </Button>
+                        </div>
+                    </div>
                 </div>
             )}
 

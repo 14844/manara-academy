@@ -463,6 +463,7 @@ export default function LearnPage() {
                                     userEmail={profile?.email || user?.email}
                                     studentId={profile?.student_id || profile?.studentId || user?.uid}
                                     startTime={videoStartTime}
+                                    questions={Array.isArray(currentLesson?.video_questions) ? currentLesson.video_questions : []}
                                 />
                                 {currentLesson?.description && (
                                     <div className="bg-background border rounded-2xl p-6 shadow-sm space-y-3 font-arabic animate-in fade-in-50 duration-300">

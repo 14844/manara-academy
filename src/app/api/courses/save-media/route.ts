@@ -57,6 +57,7 @@ export async function POST(request: Request) {
             }
         }
         const examAnswersMap: Record<string, Record<string, any>> = {};
+        const videoAnswersMap: Record<string, Record<string, number>> = {};
 
         const cleanModules = modules.map((mod: any) => ({
             ...mod,
@@ -90,6 +91,13 @@ export async function POST(request: Request) {
                         delete mediaMap[lessonId];
                     }
 
+                    // In-video questions: public part stays on the lesson, the correct option goes private
+                    if (lesson.video_questions !== undefined) {
+                        const vq = sanitizeVideoQuestions(lesson.video_questions);
+                        videoAnswersMap[lessonId] = Object.fromEntries(vq.map((q) => [q.id, q.correct]));
+                        lesson.video_questions = vq.map(({ correct, ...pub }) => pub);
+                    }
+
                     if (Array.isArray(lesson.questions) && lesson.questions.length > 0) {
                         examAnswersMap[lessonId] = {};
                         lesson.questions = lesson.questions.map((q: any) => {
@@ -117,6 +125,13 @@ export async function POST(request: Request) {
         if (Object.keys(examAnswersMap).length > 0) {
             const answersRef = adminDb.doc(`courses/${courseId}/private/exam_answers`);
             batch.set(answersRef, examAnswersMap, { merge: true });
+        }
+
+        if (Object.keys(videoAnswersMap).length > 0) {
+            // set (not merge) per lesson so deleted questions don't keep stale answers
+            const vaRef = adminDb.doc(`courses/${courseId}/private/video_answers`);
+            const prev = (await vaRef.get()).data() || {};
+            batch.set(vaRef, { ...prev, ...videoAnswersMap });
         }
 
         // 3. Prepare public course updates
@@ -220,13 +235,15 @@ export async function GET(request: Request) {
         }
 
         // Fetch private media and answers
-        const [mediaSnap, answersSnap] = await Promise.all([
+        const [mediaSnap, answersSnap, vaSnap] = await Promise.all([
             adminDb.doc(`courses/${courseId}/private/media`).get(),
             adminDb.doc(`courses/${courseId}/private/exam_answers`).get(),
+            adminDb.doc(`courses/${courseId}/private/video_answers`).get(),
         ]);
 
         const mediaData = mediaSnap.exists ? (mediaSnap.data() || {}) : {};
         const answersData = answersSnap.exists ? (answersSnap.data() || {}) : {};
+        const videoAnswers = vaSnap.exists ? (vaSnap.data() || {}) : {};
 
         // Merge back into modules
         const mergedModules = (courseData.modules || []).map((mod: any) => ({
@@ -256,6 +273,11 @@ export async function GET(request: Request) {
                     });
                 }
 
+                if (lessonId && Array.isArray(restoredLesson.video_questions)) {
+                    const va = videoAnswers[lessonId] || {};
+                    restoredLesson.video_questions = restoredLesson.video_questions.map((q: any) => ({ ...q, correct: typeof va[q.id] === "number" ? va[q.id] : 0 }));
+                }
+
                 return restoredLesson;
             }),
         }));
@@ -272,6 +294,23 @@ export async function GET(request: Request) {
         console.error("GET course media error:", error);
         return NextResponse.json({ error: error.message || "حدث خطأ أثناء تحميل بيانات الكورس" }, { status: 500 });
     }
+}
+
+/** In-video questions: max 30 per lesson, 2-6 options, sorted by time. */
+function sanitizeVideoQuestions(raw: any): { id: string; time: number; question: string; options: string[]; correct: number }[] {
+    if (!Array.isArray(raw)) return [];
+    const out = [];
+    for (const q of raw.slice(0, 30)) {
+        const id = String(q?.id ?? "").replace(/[^\w-]/g, "").slice(0, 40);
+        const time = Math.floor(Number(q?.time));
+        const question = String(q?.question || "").trim().slice(0, 500);
+        const options = (Array.isArray(q?.options) ? q.options : []).map((o: any) => String(o || "").trim().slice(0, 200)).filter(Boolean).slice(0, 6);
+        const correct = Math.floor(Number(q?.correct));
+        if (!id || !Number.isFinite(time) || time < 0 || !question || options.length < 2) continue;
+        if (!Number.isFinite(correct) || correct < 0 || correct >= options.length) throw new Error(`حدد الإجابة الصحيحة لسؤال الفيديو: "${question.slice(0, 40)}"`);
+        out.push({ id, time, question, options, correct });
+    }
+    return out.sort((a, b) => a.time - b.time);
 }
 
 /**

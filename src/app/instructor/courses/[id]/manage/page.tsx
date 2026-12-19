@@ -36,6 +36,7 @@ import {
 } from "@/components/ui/select"
 import { FileUploader } from "@/components/file-uploader"
 import { QuestionBuilder } from "@/components/courses/question-builder"
+import { VideoQuestionsEditor } from "@/components/courses/video-questions-editor"
 import {
     Dialog,
     DialogContent,
@@ -325,6 +326,15 @@ export default function ManageCoursePage() {
                                                                 className="text-xs min-h-[65px] bg-muted/20 resize-y"
                                                             />
                                                         </div>
+                                                        <VideoQuestionsEditor
+                                                            value={item.video_questions}
+                                                            videoUrl={item.video_path}
+                                                            onChange={(v) => {
+                                                                const newModules = [...modules]
+                                                                newModules[mIdx].lessons[iIdx].video_questions = v
+                                                                setModules(newModules)
+                                                            }}
+                                                        />
                                                     </div>
                                                 )}
                                                 {item.type === 'file' && (
