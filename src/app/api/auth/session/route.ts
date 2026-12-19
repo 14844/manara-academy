@@ -8,6 +8,7 @@ import { isBackofficeRole } from "@/lib/permissions";
 import { getServerAuth, logActor } from "@/lib/server-auth";
 import { computeDeviceBinding } from "@/lib/device-binding";
 import type { ActivityLogInput } from "@/lib/activity-logger";
+import { lockRemaining, lockText } from "@/lib/login-lockout";
 
 export async function POST(request: Request) {
     let body: any = {};
@@ -50,6 +51,13 @@ export async function POST(request: Request) {
             return NextResponse.json({ error: "رمز المصادقة غير صالح" }, { status: 401 });
         }
         const uid = decoded.uid;
+        // A locked account can't open a session even if the password was guessed through Firebase directly
+        if (decoded.email) {
+            const remaining = await lockRemaining(decoded.email);
+            if (remaining > 0) {
+                return NextResponse.json({ error: `الحساب مقفول مؤقتاً بسبب محاولات دخول غلط كتير. حاول تاني بعد ${lockText(remaining)}.` }, { status: 423 });
+            }
+        }
         actor = {
             user_id: uid,
             user_email: decoded.email || "",

@@ -6,7 +6,7 @@ import { zodResolver } from "@hookform/resolvers/zod"
 import { useForm } from "react-hook-form"
 import * as z from "zod"
 import { auth, db } from "@/lib/firebase/config"
-import { signInWithEmailAndPassword } from "firebase/auth"
+import { signInWithCustomToken } from "firebase/auth"
 import { doc, getDoc } from "firebase/firestore"
 import { Button } from "@/components/ui/button"
 import {
@@ -61,11 +61,19 @@ export function LoginForm({ onSuccess }: { onSuccess?: () => void } = {}) {
         setIsLoading(true)
         const email = values.email.trim().toLowerCase()
         try {
-            const userCredential = await signInWithEmailAndPassword(
-                auth,
-                email,
-                values.password
-            )
+            // Password is verified on our server (escalating lockout), which returns a one-time sign-in token
+            const loginRes = await fetch('/api/auth/login', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ email, password: values.password }),
+            })
+            const loginData = await loginRes.json().catch(() => ({}))
+            if (!loginRes.ok || !loginData.token) {
+                const e: any = new Error(loginData.error || "البريد الإلكتروني أو كلمة المرور غير صحيحة")
+                e.code = 'manara/login'
+                throw e
+            }
+            const userCredential = await signInWithCustomToken(auth, loginData.token)
 
             console.log("LoginForm: Login successful for:", userCredential.user.uid)
 
@@ -149,7 +157,14 @@ export function LoginForm({ onSuccess }: { onSuccess?: () => void } = {}) {
         } catch (error: any) {
             console.error("LoginForm: Root Error:", error)
             let message = "حدث خطأ أثناء تسجيل الدخول، يرجى المحاولة مرة أخرى."
-            if (error.code === 'auth/user-not-found' || error.code === 'auth/wrong-password' || error.code === 'auth/invalid-credential') {
+            if (error.code === 'manara/login') {
+                // already logged server-side
+                toast.error(error.message)
+                return
+            }
+            if (error?.message && !error.code) {
+                message = error.message
+            } else if (error.code === 'auth/user-not-found' || error.code === 'auth/wrong-password' || error.code === 'auth/invalid-credential') {
                 message = "البريد الإلكتروني أو كلمة المرور غير صحيحة"
             } else if (error.code === 'auth/network-request-failed') {
                 message = "لا يوجد اتصال بالإنترنت، يرجى التحقق من الشبكة."
