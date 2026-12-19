@@ -10,6 +10,8 @@ import {
     PopoverContent,
     PopoverTrigger,
 } from "@/components/ui/popover"
+import { auth } from "@/lib/firebase/config"
+import { onAuthStateChanged } from "firebase/auth"
 import { TICKET_CATEGORIES, categoryLabel, normalizePhone, parseIntake, type Intake } from "@/lib/ticket-categories"
 
 type Role = "user" | "assistant" | "agent" | "system"
@@ -38,13 +40,17 @@ const QUICK_SUGGESTIONS = [
  */
 const SID_KEY = "manara_chat_sid"
 const INTAKE_KEY = "manara_chat_intake"
+/** Browser storage is per account: switching accounts on the same browser never shows another account's chat. */
+let chatOwner = "" // set once Firebase says who is signed in ("guest" when nobody)
+const sidKey = () => `${SID_KEY}_${chatOwner || "guest"}`
+const intakeKey = () => `${INTAKE_KEY}_${chatOwner || "guest"}`
 const newSid = () => (crypto.randomUUID?.() || Math.random().toString(36).slice(2) + Date.now().toString(36)).replace(/-/g, "")
 function getSid(): string {
     try {
-        let id = localStorage.getItem(SID_KEY)
+        let id = localStorage.getItem(sidKey())
         if (!id || !/^[A-Za-z0-9_-]{8,64}$/.test(id)) {
             id = newSid()
-            localStorage.setItem(SID_KEY, id)
+            localStorage.setItem(sidKey(), id)
         }
         return id
     } catch {
@@ -203,16 +209,19 @@ export function SupportButton() {
 
     const sync = useCallback(async () => {
         try {
+            const who = chatOwner
+            if (!who) return
             const res = await fetch("/api/support/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ session_id: getSid() }) })
             if (!res.ok) return
             const d = await res.json()
+            if (who !== chatOwner) return // account switched while this was loading
             // the student's chat lives on another device / old session → continue it here
             if (d.sid && /^[A-Za-z0-9_-]{8,64}$/.test(d.sid)) {
-                localStorage.setItem(SID_KEY, d.sid)
-                if (d.chat?.intake) localStorage.setItem(INTAKE_KEY, JSON.stringify({ sid: d.sid, intake: d.chat.intake }))
+                localStorage.setItem(sidKey(), d.sid)
+                if (d.chat?.intake) localStorage.setItem(intakeKey(), JSON.stringify({ sid: d.sid, intake: d.chat.intake }))
             }
             if (d.reset) {
-                localStorage.setItem(SID_KEY, newSid())
+                localStorage.setItem(sidKey(), newSid())
                 setIntake(null)
                 setForm((f) => ({ ...f, category: "" }))
                 setChatState("bot")
@@ -226,10 +235,32 @@ export function SupportButton() {
         } catch {}
     }, [applyChat])
 
-    // Restore the conversation after a refresh / reopening the site
+    // Which account is using this browser. A switch (logout, login, another account) wipes the view and loads that account's own chat.
+    const [owner, setOwner] = useState<string | null>(null)
     useEffect(() => {
         try {
-            const saved = JSON.parse(localStorage.getItem(INTAKE_KEY) || "null")
+            // the old shared keys (before chats were split per account) could leak a chat to the next account
+            localStorage.removeItem(SID_KEY)
+            localStorage.removeItem(INTAKE_KEY)
+        } catch {}
+        return onAuthStateChanged(auth, (u) => setOwner(u?.uid || "guest"))
+    }, [])
+
+    // Restore the conversation after a refresh / reopening the site / switching account
+    useEffect(() => {
+        if (!owner) return
+        chatOwner = owner
+        setIntake(null)
+        setForm({ name: "", phone: "", category: "" })
+        setChatState("bot")
+        setTicketNo(null)
+        setAgentName(null)
+        setUnread(false)
+        setInputValue("")
+        lastCount.current = 0
+        setMessages([WELCOME])
+        try {
+            const saved = JSON.parse(localStorage.getItem(intakeKey()) || "null")
             if (saved?.sid === getSid()) {
                 const i = parseIntake(saved.intake)
                 if (i) {
@@ -243,7 +274,7 @@ export function SupportButton() {
             }
         } catch {}
         sync()
-    }, [sync])
+    }, [owner, sync])
 
     // While the support team has the ticket, pick up their replies
     useEffect(() => {
@@ -267,7 +298,7 @@ export function SupportButton() {
         }
         setFormError("")
         setIntake(parsed)
-        localStorage.setItem(INTAKE_KEY, JSON.stringify({ sid: getSid(), intake: parsed }))
+        localStorage.setItem(intakeKey(), JSON.stringify({ sid: getSid(), intake: parsed }))
         setMessages([WELCOME, greeting(parsed)])
     }
 
@@ -275,7 +306,7 @@ export function SupportButton() {
     const startNewChat = () => {
         // tell the server the old chat is done, so it doesn't come back on another device
         fetch("/api/support/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ session_id: getSid(), action: "dismiss" }) }).catch(() => {})
-        localStorage.setItem(SID_KEY, newSid())
+        localStorage.setItem(sidKey(), newSid())
         setIntake(null)
         setForm((f) => ({ ...f, category: "" }))
         setChatState("bot")

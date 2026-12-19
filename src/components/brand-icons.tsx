@@ -1,4 +1,4 @@
-import { Facebook, Instagram, Linkedin, Youtube, Users, MoreHorizontal } from "lucide-react"
+import { Facebook, Instagram, Linkedin, Youtube, Users, MoreHorizontal, GraduationCap } from "lucide-react"
 
 function TikTok({ className }: { className?: string }) {
     return (
@@ -16,6 +16,8 @@ export const SOURCE_STYLE: Record<string, { Icon: React.ComponentType<{ classNam
     linkedin: { Icon: Linkedin, tint: "bg-[#0A66C2]/10 text-[#0A66C2]" },
     youtube: { Icon: Youtube, tint: "bg-[#FF0000]/10 text-[#FF0000]" },
     colleague: { Icon: Users, tint: "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400" },
+    my_teacher: { Icon: GraduationCap, tint: "bg-violet-500/10 text-violet-600 dark:text-violet-400" },
+    friend: { Icon: Users, tint: "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400" },
     other: { Icon: MoreHorizontal, tint: "bg-muted text-muted-foreground" },
 }
 

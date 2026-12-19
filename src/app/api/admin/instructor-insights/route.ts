@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { adminDb } from "@/lib/firebase/admin";
 import { requirePermission } from "@/lib/server-auth";
+import { STUDENT_HEARD_FROM } from "@/lib/signup-options";
 
 /** GET /api/admin/instructor-insights — every teacher with where they heard of us, student range, activity and rating. */
 export async function GET(request: Request) {
@@ -30,6 +31,10 @@ export async function GET(request: Request) {
             uid: d.id,
             name: p.full_name || "—",
             specialty: p.specialty || null,
+            subject: p.subject || null,
+            grades_taught: p.grades_taught || [],
+            governorate: pr.governorate || null,
+            teaching_mode: pr.teaching_mode || null,
             email: pr.email || null,
             phone: pr.phone || null,
             status: pr.status || null,
@@ -44,5 +49,9 @@ export async function GET(request: Request) {
             rating_dismissals: m.rating_dismissals || 0,
         };
     });
-    return NextResponse.json({ teachers });
+    // students: where they heard of us (count queries, no need to read every student)
+    const students = await Promise.all(
+        STUDENT_HEARD_FROM.map(async (s) => ({ id: s.id, n: (await adminDb.collection("profiles_private").where("student_heard_from", "==", s.id).count().get()).data().count })),
+    );
+    return NextResponse.json({ teachers, students });
 }

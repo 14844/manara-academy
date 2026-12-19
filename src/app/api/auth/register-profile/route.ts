@@ -4,6 +4,7 @@ import { DEFAULT_PLAN_ID } from "@/lib/plans";
 import { computeDeviceBinding } from "@/lib/device-binding";
 import { errorText, logServerActivity } from "@/lib/server-activity-logger";
 import { HEARD_FROM, STUDENT_RANGES } from "@/lib/instructor-onboarding";
+import { GOVERNORATES, GRADES, STUDENT_HEARD_FROM, SUBJECTS, TEACHING_MODES } from "@/lib/signup-options";
 
 export async function POST(request: Request) {
     let actorUid = "guest";
@@ -22,6 +23,10 @@ export async function POST(request: Request) {
             bio,
             studentsRange,
             heardFrom,
+            subject,
+            gradesTaught,
+            teachingMode,
+            governorate,
             deviceId,
         } = body;
         const pick = (v: unknown, list: readonly { id: string }[]) => (typeof v === "string" && list.some((x) => x.id === v) ? v : null);
@@ -95,8 +100,14 @@ export async function POST(request: Request) {
             full_name: fullName || "",
             role: safeRole,
             grade_level: gradeLevel || null,
-            specialty: specialty || null,
-            bio: bio || null,
+            specialty: typeof specialty === "string" ? specialty.replace(/[<>]/g, "").trim().slice(0, 80) || null : null,
+            bio: typeof bio === "string" ? bio.replace(/[<>]/g, "").trim().slice(0, 500) || null : null,
+            ...(safeRole === "instructor"
+                ? {
+                      subject: pick(subject, SUBJECTS),
+                      grades_taught: Array.isArray(gradesTaught) ? [...new Set(gradesTaught.filter((g: unknown) => GRADES.some((x) => x.id === g)))] : [],
+                  }
+                : {}),
             avatar_url: null,
             is_verified: false,
             created_at: now,
@@ -109,6 +120,8 @@ export async function POST(request: Request) {
             email: email,
             phone: phone || "",
             parent_phone: parentPhone || null,
+            governorate: typeof governorate === "string" && (GOVERNORATES as readonly string[]).includes(governorate) ? governorate : null,
+            ...(safeRole === "instructor" ? { heard_from: pick(heardFrom, HEARD_FROM) } : { student_heard_from: pick(heardFrom, STUDENT_HEARD_FROM) }),
             student_id: studentId,
             status: "pending",
             wallet_balance: 0,
@@ -118,7 +131,7 @@ export async function POST(request: Request) {
                 : [],
             // Every instructor starts on البداية (starter). A missing plan_id is also read as starter.
             ...(safeRole === "instructor"
-                ? { plan_id: DEFAULT_PLAN_ID, plan_expires_at: null, students_range: pick(studentsRange, STUDENT_RANGES), heard_from: pick(heardFrom, HEARD_FROM) }
+                ? { plan_id: DEFAULT_PLAN_ID, plan_expires_at: null, students_range: pick(studentsRange, STUDENT_RANGES), teaching_mode: pick(teachingMode, TEACHING_MODES) }
                 : {}),
             created_at: now,
             updated_at: now,

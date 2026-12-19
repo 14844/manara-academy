@@ -35,6 +35,7 @@ import {
 import { Checkbox } from "@/components/ui/checkbox"
 import { STUDENT_RANGES, HEARD_FROM } from "@/lib/instructor-onboarding"
 import { SOURCE_STYLE } from "@/components/brand-icons"
+import { GOVERNORATES, GRADES, STUDENT_HEARD_FROM, SUBJECTS, TEACHING_MODES, subjectLabel } from "@/lib/signup-options"
 
 const ARAB_COUNTRIES = [
     { name: "مصر", code: "+20", flag: "🇪🇬" },
@@ -58,7 +59,7 @@ const ARAB_COUNTRIES = [
 
 const signupSchema = z.object({
     fullName: z.string().min(3, { message: "الاسم يجب أن يكون ٣ أحرف على الأقل" }),
-    email: z.string().email({ message: "البريد الإلكتروني غير صحيح" }).endsWith("@gmail.com", { message: "يجب استخدام بريد Gmail فقط (تنتهي بـ @gmail.com)" }),
+    email: z.string().trim().email({ message: "البريد الإلكتروني غير صحيح" }),
     password: z.string().min(6, { message: "كلمة المرور يجب أن تكون ٦ أحرف على الأقل" }),
     phone: z.string().min(8, { message: "رقم الهاتف غير صحيح" }),
     countryCode: z.string(),
@@ -69,6 +70,10 @@ const signupSchema = z.object({
     bio: z.string().optional(),
     studentsRange: z.string().optional(),
     heardFrom: z.string().optional(),
+    subject: z.string().optional(),
+    gradesTaught: z.array(z.string()).optional(),
+    teachingMode: z.string().optional(),
+    governorate: z.string().optional(),
     acceptPolicies: z.boolean().refine(val => val === true, {
         message: "يجب الموافقة على الشروط والأحكام وسياسة الخصوصية للمتابعة",
     }),
@@ -124,26 +129,27 @@ const signupSchema = z.object({
         }
     }
 
+    if (!data.governorate) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: "اختار المحافظة", path: ["governorate"] });
+    }
+    if (!data.heardFrom) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: "اختار عرفتنا منين", path: ["heardFrom"] });
+    }
+
     if (data.role === "instructor") {
-        if (!data.specialty) {
-            ctx.addIssue({
-                code: z.ZodIssueCode.custom,
-                message: "يرجى إدخال التخصص",
-                path: ["specialty"]
-            });
+        if (!data.subject) {
+            ctx.addIssue({ code: z.ZodIssueCode.custom, message: "اختار المادة", path: ["subject"] });
+        } else if (data.subject === "other" && !(data.specialty || "").trim()) {
+            ctx.addIssue({ code: z.ZodIssueCode.custom, message: "اكتب اسم المادة", path: ["specialty"] });
         }
         if (!data.studentsRange) {
             ctx.addIssue({ code: z.ZodIssueCode.custom, message: "اختار عدد طلابك تقريباً", path: ["studentsRange"] });
         }
-        if (!data.heardFrom) {
-            ctx.addIssue({ code: z.ZodIssueCode.custom, message: "قولنا عرفتنا منين", path: ["heardFrom"] });
+        if (!data.teachingMode) {
+            ctx.addIssue({ code: z.ZodIssueCode.custom, message: "اختار بتدرّس إزاي", path: ["teachingMode"] });
         }
-        if (!data.bio) {
-            ctx.addIssue({
-                code: z.ZodIssueCode.custom,
-                message: "يرجى إدخال نبذة عنك",
-                path: ["bio"]
-            });
+        if (!data.gradesTaught?.length) {
+            ctx.addIssue({ code: z.ZodIssueCode.custom, message: "اختار سنة واحدة على الأقل", path: ["gradesTaught"] });
         }
     }
 })
@@ -193,6 +199,10 @@ export function SignupForm({ onSuccess, studentOnly }: { onSuccess?: () => void;
             bio: "",
             studentsRange: "",
             heardFrom: "",
+            subject: "",
+            gradesTaught: [],
+            teachingMode: "",
+            governorate: "",
             acceptPolicies: false,
         },
     })
@@ -257,10 +267,14 @@ export function SignupForm({ onSuccess, studentOnly }: { onSuccess?: () => void;
                     phone: fullPhone,
                     parentPhone: formattedParentPhone,
                     gradeLevel: values.gradeLevel || null,
-                    specialty: values.specialty || null,
+                    specialty: values.role === "instructor" ? (values.subject === "other" ? values.specialty?.trim() || null : subjectLabel(values.subject)) : null,
+                    subject: values.role === "instructor" ? values.subject || null : null,
+                    gradesTaught: values.role === "instructor" ? values.gradesTaught || [] : [],
+                    teachingMode: values.role === "instructor" ? values.teachingMode || null : null,
+                    governorate: values.governorate || null,
                     bio: values.bio || null,
                     studentsRange: values.role === "instructor" ? values.studentsRange || null : null,
-                    heardFrom: values.role === "instructor" ? values.heardFrom || null : null,
+                    heardFrom: values.heardFrom || null,
                     deviceId,
                 }),
             })
@@ -361,9 +375,9 @@ export function SignupForm({ onSuccess, studentOnly }: { onSuccess?: () => void;
                         name="email"
                         render={({ field }) => (
                             <FormItem className="space-y-1">
-                                <FormLabel className="text-xs font-bold">البريد الإلكتروني (Gmail فقط)</FormLabel>
+                                <FormLabel className="text-xs font-bold">البريد الإلكتروني</FormLabel>
                                 <FormControl>
-                                    <Input placeholder="example@gmail.com" {...field} dir="ltr" className="h-10 rounded-xl font-mono text-sm" />
+                                    <Input placeholder="name@example.com" {...field} dir="ltr" className="h-10 rounded-xl font-mono text-sm" />
                                 </FormControl>
                                 <FormMessage className="text-[11px]" />
                             </FormItem>
@@ -565,26 +579,88 @@ export function SignupForm({ onSuccess, studentOnly }: { onSuccess?: () => void;
                         <>
                             <FormField
                                 control={form.control}
-                                name="specialty"
+                                name="subject"
                                 render={({ field }) => (
                                     <FormItem className="space-y-1">
-                                        <FormLabel className="text-xs font-bold">التخصص</FormLabel>
-                                        <FormControl>
-                                            <Input placeholder="مثلاً: لغة عربية، رياضيات..." {...field} className="h-10 rounded-xl" />
-                                        </FormControl>
+                                        <FormLabel className="text-xs font-bold">المادة اللي بتدرّسها</FormLabel>
+                                        <Select onValueChange={field.onChange} value={field.value}>
+                                            <FormControl>
+                                                <SelectTrigger className="h-10 rounded-xl text-xs sm:text-sm">
+                                                    <SelectValue placeholder="اختار المادة" />
+                                                </SelectTrigger>
+                                            </FormControl>
+                                            <SelectContent>
+                                                {SUBJECTS.map((s) => (
+                                                    <SelectItem key={s.id} value={s.id}>
+                                                        {s.label}
+                                                    </SelectItem>
+                                                ))}
+                                            </SelectContent>
+                                        </Select>
+                                        <FormMessage className="text-[11px]" />
+                                    </FormItem>
+                                )}
+                            />
+                            {form.watch("subject") === "other" ? (
+                                <FormField
+                                    control={form.control}
+                                    name="specialty"
+                                    render={({ field }) => (
+                                        <FormItem className="space-y-1">
+                                            <FormLabel className="text-xs font-bold">اسم المادة</FormLabel>
+                                            <FormControl>
+                                                <Input placeholder="مثلاً: محاسبة، تربية فنية..." {...field} className="h-10 rounded-xl" />
+                                            </FormControl>
+                                            <FormMessage className="text-[11px]" />
+                                        </FormItem>
+                                    )}
+                                />
+                            ) : (
+                                <div className="hidden sm:block" />
+                            )}
+                            <FormField
+                                control={form.control}
+                                name="gradesTaught"
+                                render={({ field }) => (
+                                    <FormItem className="space-y-1.5 sm:col-span-2">
+                                        <FormLabel className="text-xs font-bold">بتدرّس لأنهي سنين؟ (اختار كل اللي يخصك)</FormLabel>
+                                        <div className="flex flex-wrap gap-1.5">
+                                            {GRADES.map((g) => {
+                                                const on = (field.value || []).includes(g.id)
+                                                return (
+                                                    <button
+                                                        key={g.id}
+                                                        type="button"
+                                                        onClick={() => field.onChange(on ? (field.value || []).filter((x) => x !== g.id) : [...(field.value || []), g.id])}
+                                                        className={`rounded-full px-3 py-1.5 text-xs font-bold transition ${on ? "bg-primary text-primary-foreground" : "bg-muted/70 hover:bg-muted text-foreground"}`}
+                                                    >
+                                                        {g.label}
+                                                    </button>
+                                                )
+                                            })}
+                                        </div>
                                         <FormMessage className="text-[11px]" />
                                     </FormItem>
                                 )}
                             />
                             <FormField
                                 control={form.control}
-                                name="bio"
+                                name="teachingMode"
                                 render={({ field }) => (
-                                    <FormItem className="space-y-1">
-                                        <FormLabel className="text-xs font-bold">نبذة عنك / الخبرة</FormLabel>
-                                        <FormControl>
-                                            <Input placeholder="أخبرنا قليلاً عن خبرتك التعليمية..." {...field} className="h-10 rounded-xl" />
-                                        </FormControl>
+                                    <FormItem className="space-y-1.5 sm:col-span-2">
+                                        <FormLabel className="text-xs font-bold">بتدرّس إزاي دلوقتي؟</FormLabel>
+                                        <div className="flex flex-wrap gap-1.5">
+                                            {TEACHING_MODES.map((m) => (
+                                                <button
+                                                    key={m.id}
+                                                    type="button"
+                                                    onClick={() => field.onChange(m.id)}
+                                                    className={`rounded-full px-3 py-1.5 text-xs font-bold transition ${field.value === m.id ? "bg-primary text-primary-foreground" : "bg-muted/70 hover:bg-muted text-foreground"}`}
+                                                >
+                                                    {m.label}
+                                                </button>
+                                            ))}
+                                        </div>
                                         <FormMessage className="text-[11px]" />
                                     </FormItem>
                                 )}
@@ -613,35 +689,76 @@ export function SignupForm({ onSuccess, studentOnly }: { onSuccess?: () => void;
                             />
                             <FormField
                                 control={form.control}
-                                name="heardFrom"
+                                name="bio"
                                 render={({ field }) => (
-                                    <FormItem className="space-y-1.5 sm:col-span-2">
-                                        <FormLabel className="text-xs font-bold">حضرتك عرفتنا منين؟</FormLabel>
-                                        <div className="grid grid-cols-3 sm:grid-cols-4 gap-1.5">
-                                            {HEARD_FROM.map((s) => {
-                                                const st = SOURCE_STYLE[s.id]
-                                                const on = field.value === s.id
-                                                return (
-                                                    <button
-                                                        key={s.id}
-                                                        type="button"
-                                                        onClick={() => field.onChange(s.id)}
-                                                        className={`flex flex-col items-center gap-1 rounded-xl p-2 text-[11px] font-bold transition ${on ? "bg-primary/10 ring-2 ring-primary" : "bg-muted/40 hover:bg-muted"}`}
-                                                    >
-                                                        <span className={`h-8 w-8 rounded-lg flex items-center justify-center ${st.tint}`}>
-                                                            <st.Icon className="h-4 w-4" />
-                                                        </span>
-                                                        {s.label}
-                                                    </button>
-                                                )
-                                            })}
-                                        </div>
+                                    <FormItem className="space-y-1 sm:col-span-2">
+                                        <FormLabel className="text-xs font-bold">
+                                            نبذة عنك <span className="text-muted-foreground font-normal">(اختياري، تقدر تكملها بعدين من الإعدادات)</span>
+                                        </FormLabel>
+                                        <FormControl>
+                                            <Input placeholder="خبرتك، المدارس أو السناتر اللي درّست فيها..." {...field} className="h-10 rounded-xl" />
+                                        </FormControl>
                                         <FormMessage className="text-[11px]" />
                                     </FormItem>
                                 )}
                             />
                         </>
                     )}
+
+                    {/* Both roles */}
+                    <FormField
+                        control={form.control}
+                        name="governorate"
+                        render={({ field }) => (
+                            <FormItem className="space-y-1 sm:col-span-2">
+                                <FormLabel className="text-xs font-bold">المحافظة</FormLabel>
+                                <Select onValueChange={field.onChange} value={field.value}>
+                                    <FormControl>
+                                        <SelectTrigger className="h-10 rounded-xl text-xs sm:text-sm">
+                                            <SelectValue placeholder="اختار محافظتك" />
+                                        </SelectTrigger>
+                                    </FormControl>
+                                    <SelectContent>
+                                        {GOVERNORATES.map((g) => (
+                                            <SelectItem key={g} value={g}>
+                                                {g}
+                                            </SelectItem>
+                                        ))}
+                                    </SelectContent>
+                                </Select>
+                                <FormMessage className="text-[11px]" />
+                            </FormItem>
+                        )}
+                    />
+                    <FormField
+                        control={form.control}
+                        name="heardFrom"
+                        render={({ field }) => (
+                            <FormItem className="space-y-1.5 sm:col-span-2">
+                                <FormLabel className="text-xs font-bold">{form.watch("role") === "instructor" ? "حضرتك عرفتنا منين؟" : "عرفت المنصة منين؟"}</FormLabel>
+                                <div className="grid grid-cols-4 sm:grid-cols-7 gap-1.5">
+                                    {(form.watch("role") === "instructor" ? HEARD_FROM : STUDENT_HEARD_FROM).map((s) => {
+                                        const st = SOURCE_STYLE[s.id]
+                                        const on = field.value === s.id
+                                        return (
+                                            <button
+                                                key={s.id}
+                                                type="button"
+                                                onClick={() => field.onChange(s.id)}
+                                                className={`flex flex-col items-center gap-1 rounded-xl p-2 text-[11px] font-bold transition ${on ? "bg-primary/10 ring-2 ring-primary" : "bg-muted/40 hover:bg-muted"}`}
+                                            >
+                                                <span className={`h-8 w-8 rounded-lg flex items-center justify-center ${st.tint}`}>
+                                                    <st.Icon className="h-4 w-4" />
+                                                </span>
+                                                {s.label}
+                                            </button>
+                                        )
+                                    })}
+                                </div>
+                                <FormMessage className="text-[11px]" />
+                            </FormItem>
+                        )}
+                    />
 
                     {/* Terms & Policies */}
                     <FormField
