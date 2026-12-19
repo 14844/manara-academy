@@ -33,6 +33,9 @@ export const categoriesFor = (role?: string | null) => (role === "instructor" ? 
 export const isInstructorCategory = (id?: string | null) => !!id && id.startsWith("t_")
 
 export type TicketCategory = (typeof TICKET_CATEGORIES)[number]["id"]
+/** Images per support chat (customer + support together). Images only. */
+export const MAX_CHAT_IMAGES = 5
+
 export type TicketStatus = "open" | "in_progress" | "closed"
 
 export const TICKET_STATUS_LABEL: Record<TicketStatus, string> = {

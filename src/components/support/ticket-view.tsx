@@ -2,15 +2,15 @@
 
 import { useCallback, useEffect, useRef, useState } from "react"
 import Link from "next/link"
-import { ArrowRight, Loader2, Send, Hand, CheckCircle2, XCircle, Bot, User, Headset, StickyNote, Phone, Forward, Undo2, RotateCcw, GraduationCap, AlarmClock } from "lucide-react"
+import { ArrowRight, Loader2, Send, Hand, CheckCircle2, XCircle, Bot, User, Headset, StickyNote, Phone, Forward, Undo2, RotateCcw, GraduationCap, AlarmClock, ImagePlus } from "lucide-react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
 import { Input } from "@/components/ui/input"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog"
-import { categoryLabel } from "@/lib/ticket-categories"
+import { MAX_CHAT_IMAGES, categoryLabel } from "@/lib/ticket-categories"
 
-type Msg = { role: "user" | "assistant" | "agent" | "system"; text: string; at: number; by_name?: string; by_team?: string }
+type Msg = { role: "user" | "assistant" | "agent" | "system"; text: string; at: number; by_name?: string; by_team?: string; image?: string }
 type Ev = { id: string; type: string; text?: string; by_name?: string; at: number; meta?: any }
 type Exam = { course_id: string; lesson_id: string; course_title: string; title: string; score: number; attempt: number; needs_grading: boolean }
 type Data = {
@@ -68,6 +68,8 @@ export function TicketView({ id, side }: { id: string; side: "platform" | "instr
     const [pick, setPick] = useState("")
     const [reason, setReason] = useState("")
     const endRef = useRef<HTMLDivElement>(null)
+    const fileRef = useRef<HTMLInputElement>(null)
+    const [uploading, setUploading] = useState(false)
     const count = useRef(0)
 
     const load = useCallback(async () => {
@@ -277,7 +279,14 @@ export function TicketView({ id, side }: { id: string; side: "platform" | "instr
                                         <div className={`text-[10px] font-bold mb-0.5 ${m.role === "agent" ? "text-white/80" : "text-muted-foreground"}`}>
                                             {m.role === "user" ? t.name : m.role === "agent" ? (m.by_team === "instructor" ? `مستر ${m.by_name}` : `${m.by_name} • دعم المنصة`) : "الآلي"} • {time(m.at)}
                                         </div>
-                                        {m.text}
+                                        {m.image ? (
+                                            <a href={`/api/support/image?path=${encodeURIComponent(m.image)}`} target="_blank" rel="noopener noreferrer">
+                                                {/* eslint-disable-next-line @next/next/no-img-element */}
+                                                <img src={`/api/support/image?path=${encodeURIComponent(m.image)}`} alt="صورة" className="rounded-xl max-h-64 w-auto mt-1" loading="lazy" />
+                                            </a>
+                                        ) : (
+                                            m.text
+                                        )}
                                     </div>
                                 </div>
                             ),
@@ -308,6 +317,38 @@ export function TicketView({ id, side }: { id: string; side: "platform" | "instr
                                     placeholder={noteMode ? "ملاحظة داخلية (الطالب مش هيشوفها)" : "اكتب ردك للطالب..."}
                                     className={`min-h-[44px] max-h-32 resize-none ${noteMode ? "border-violet-400" : ""}`}
                                 />
+                                <input
+                                    ref={fileRef}
+                                    type="file"
+                                    accept="image/png,image/jpeg,image/webp"
+                                    className="hidden"
+                                    onChange={async (e) => {
+                                        const file = e.target.files?.[0]
+                                        e.target.value = ""
+                                        if (!file) return
+                                        setUploading(true)
+                                        try {
+                                            const res = await fetch("/api/support/image", { method: "POST", headers: { "Content-Type": file.type, "x-ticket-id": id }, body: file })
+                                            const d = await res.json().catch(() => ({}))
+                                            if (!res.ok) throw new Error(d.error || "فشل رفع الصورة")
+                                            await load()
+                                        } catch (err: any) {
+                                            toast.error(err.message)
+                                        } finally {
+                                            setUploading(false)
+                                        }
+                                    }}
+                                />
+                                <Button
+                                    variant="ghost"
+                                    size="icon"
+                                    className="h-11 w-11 shrink-0"
+                                    disabled={uploading || noteMode || data.messages.filter((x) => x.image).length >= MAX_CHAT_IMAGES}
+                                    onClick={() => fileRef.current?.click()}
+                                    title={`ابعت صورة للعميل (الحد ${MAX_CHAT_IMAGES} صور في المحادثة)`}
+                                >
+                                    {uploading ? <Loader2 className="h-4 w-4 animate-spin" /> : <ImagePlus className="h-5 w-5" />}
+                                </Button>
                                 <Button onClick={send} disabled={busy || !text.trim()} size="icon" className="h-11 w-11 shrink-0">
                                     {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
                                 </Button>

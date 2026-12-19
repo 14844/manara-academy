@@ -1,6 +1,6 @@
 "use client"
 
-import { MessageCircle, Phone, X, Bot, Send, Sparkles, User, ArrowRight, Loader2, Headset, RotateCcw } from "lucide-react"
+import { MessageCircle, Phone, X, Bot, Send, Sparkles, User, ArrowRight, Loader2, Headset, RotateCcw, ImagePlus } from "lucide-react"
 import { useCallback, useEffect, useState, useRef, type ReactNode } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -14,7 +14,7 @@ import { auth } from "@/lib/firebase/config"
 import { onAuthStateChanged } from "firebase/auth"
 import { db } from "@/lib/firebase/config"
 import { doc, getDoc } from "firebase/firestore"
-import { categoriesFor, categoryLabel, normalizePhone, parseIntake, type Intake } from "@/lib/ticket-categories"
+import { MAX_CHAT_IMAGES, categoriesFor, categoryLabel, normalizePhone, parseIntake, type Intake } from "@/lib/ticket-categories"
 
 type Role = "user" | "assistant" | "agent" | "system"
 interface ChatMessage {
@@ -24,9 +24,10 @@ interface ChatMessage {
     time: string
     by_name?: string | null
     by_team?: string | null
+    image?: string | null
 }
 type ChatState = "bot" | "ticket" | "closed"
-type ServerChat = { state: ChatState; intake: Intake | null; ticket_number: number | null; agent_name: string | null; messages: { role: Role; text: string; at: number; by_name: string | null; by_team?: string | null }[] }
+type ServerChat = { state: ChatState; intake: Intake | null; ticket_number: number | null; agent_name: string | null; messages: { role: Role; text: string; at: number; by_name: string | null; by_team?: string | null; image?: string | null }[] }
 
 const TEACHER_SUGGESTIONS = [
     "إزاي أعمل كورس جديد؟ 🧑‍🏫",
@@ -183,6 +184,8 @@ export function SupportButton() {
     const [ticketNo, setTicketNo] = useState<number | null>(null)
     const [agentName, setAgentName] = useState<string | null>(null)
     const [unread, setUnread] = useState(false)
+    const [uploading, setUploading] = useState(false)
+    const fileRef = useRef<HTMLInputElement>(null)
     const lastCount = useRef(0)
     const openRef = useRef(false)
     openRef.current = isOpen && activeTab === "ai-chat"
@@ -210,7 +213,7 @@ export function SupportButton() {
         setChatState(c.state)
         setTicketNo(c.ticket_number)
         setAgentName(c.agent_name)
-        const list: ChatMessage[] = c.messages.map((m, k) => ({ id: `s${k}_${m.at}`, role: m.role, text: m.text, time: fmtTime(m.at), by_name: m.by_name, by_team: m.by_team || null }))
+        const list: ChatMessage[] = c.messages.map((m, k) => ({ id: `s${k}_${m.at}`, role: m.role, text: m.text, time: fmtTime(m.at), by_name: m.by_name, by_team: m.by_team || null, image: m.image || null }))
         if (list.length > lastCount.current && lastCount.current > 0 && !openRef.current && list.slice(lastCount.current).some((m) => m.role === "agent" || m.role === "system")) setUnread(true)
         lastCount.current = list.length
         setMessages([WELCOME, ...(i ? [greeting(i)] : []), ...list])
@@ -386,6 +389,25 @@ export function SupportButton() {
 
     const inTicket = chatState === "ticket"
     const closed = chatState === "closed"
+    const imagesUsed = messages.filter((m) => m.image).length
+    const uploadImage = async (file?: File | null) => {
+        if (!file || uploading) return
+        if (!/^image\/(png|jpeg|webp)$/.test(file.type)) return alertMsg("مسموح بالصور بس (PNG أو JPG أو WEBP)")
+        if (file.size > 5 * 1024 * 1024) return alertMsg("الصورة أكبر من 5 ميجا")
+        if (imagesUsed >= MAX_CHAT_IMAGES) return alertMsg(`الحد الأقصى ${MAX_CHAT_IMAGES} صور في المحادثة`)
+        setUploading(true)
+        try {
+            const res = await fetch("/api/support/image", { method: "POST", headers: { "Content-Type": file.type, "x-session-id": getSid() }, body: file })
+            const d = await res.json().catch(() => ({}))
+            if (!res.ok) throw new Error(d.error || "معرفناش نرفع الصورة")
+            applyChat(d.chat)
+        } catch (e: any) {
+            alertMsg(e.message)
+        } finally {
+            setUploading(false)
+        }
+    }
+    const alertMsg = (text: string) => setMessages((p) => [...p, { id: String(Date.now()), role: "system", text, time: fmtTime() }])
 
     return (
         <div className="fixed bottom-6 right-6 z-50 flex flex-col items-end gap-4 animate-in fade-in slide-in-from-bottom-4 duration-500 font-arabic">
@@ -555,7 +577,14 @@ export function SupportButton() {
                                                 }`}
                                             >
                                                 {msg.role === "agent" && <div className="text-[10px] font-black text-sky-700 dark:text-sky-300 mb-1">{msg.by_team === "instructor" ? `مستر ${msg.by_name}` : `${msg.by_name} • دعم المنصة`}</div>}
-                                                <FormattedMessage text={msg.text} isUser={msg.role === "user"} />
+                                                {msg.image ? (
+                                                    <a href={`/api/support/image?path=${encodeURIComponent(msg.image)}&sid=${getSid()}`} target="_blank" rel="noopener noreferrer">
+                                                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                                                        <img src={`/api/support/image?path=${encodeURIComponent(msg.image)}&sid=${getSid()}`} alt="صورة" className="rounded-xl max-h-52 w-auto" loading="lazy" />
+                                                    </a>
+                                                ) : (
+                                                    <FormattedMessage text={msg.text} isUser={msg.role === "user"} />
+                                                )}
                                                 {msg.time && (
                                                     <div className={`text-[10px] mt-1.5 opacity-60 text-left font-sans ${msg.role === "user" ? "text-white/80" : "text-muted-foreground"}`}>{msg.time}</div>
                                                 )}
@@ -617,6 +646,27 @@ export function SupportButton() {
                                         }}
                                         className="p-3 border-t bg-card/95 backdrop-blur-sm flex items-center gap-2"
                                     >
+                                        <input
+                                            ref={fileRef}
+                                            type="file"
+                                            accept="image/png,image/jpeg,image/webp"
+                                            className="hidden"
+                                            onChange={(e) => {
+                                                uploadImage(e.target.files?.[0])
+                                                e.target.value = ""
+                                            }}
+                                        />
+                                        <Button
+                                            type="button"
+                                            size="icon"
+                                            variant="ghost"
+                                            className="h-11 w-11 rounded-xl shrink-0 relative"
+                                            disabled={uploading || imagesUsed >= MAX_CHAT_IMAGES}
+                                            onClick={() => fileRef.current?.click()}
+                                            title={imagesUsed >= MAX_CHAT_IMAGES ? `وصلت للحد الأقصى (${MAX_CHAT_IMAGES} صور)` : `ابعت صورة (فاضلك ${MAX_CHAT_IMAGES - imagesUsed})`}
+                                        >
+                                            {uploading ? <Loader2 className="h-4 w-4 animate-spin" /> : <ImagePlus className="h-5 w-5" />}
+                                        </Button>
                                         <Input
                                             value={inputValue}
                                             onChange={(e) => setInputValue(e.target.value)}
