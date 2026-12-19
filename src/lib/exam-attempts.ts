@@ -1,0 +1,163 @@
+import { adminDb } from "@/lib/firebase/admin";
+import { logServerActivity } from "@/lib/server-activity-logger";
+
+/** Server-side exam attempts: the clock, the answers and the device lock all live here, never on the client. */
+
+export const MAX_ATTEMPTS = 3;
+export const MAX_TAB_SWITCHES = 3;
+/** network grace after the deadline for the last autosave / submit */
+export const GRACE_MS = 20_000;
+/** a device that hasn't pinged for this long is considered gone */
+export const LOCK_STALE_MS = 40_000;
+/** paste heuristics: a jump of more than PASTE_MIN_CHARS faster than PASTE_RATE chars/sec */
+const PASTE_MIN_CHARS = 60;
+const PASTE_RATE = 10;
+
+export type Attempt = {
+    student_id: string;
+    student_name: string;
+    course_id: string;
+    lesson_id: string;
+    instructor_id: string;
+    type: string;
+    status: "in_progress" | "submitted";
+    started_at: number;
+    ends_at: number;
+    session_id: string;
+    last_contact: number;
+    answers: Record<string, any>;
+    visited: string[];
+    tab_switches: number;
+    typing: Record<string, { keys: number; blocked: number }>;
+    flags: Record<string, { jumps: number; max_jump: number; max_rate: number }>;
+    takeovers: number;
+    attempt_no: number;
+};
+
+export const attemptRef = (uid: string, lessonId: string) => adminDb.collection("exam_attempts").doc(`${uid}_${lessonId}`);
+
+export async function loadLesson(courseId: string, lessonId: string) {
+    const courseSnap = await adminDb.collection("courses").doc(courseId).get();
+    if (!courseSnap.exists) return null;
+    const course = courseSnap.data()!;
+    for (const mod of course.modules || []) for (const l of mod.lessons || []) if (String(l.id) === String(lessonId)) return { course, lesson: l };
+    return null;
+}
+
+export async function countSubmissions(uid: string, courseId: string, lessonId: string) {
+    const snap = await adminDb.collection("submissions").where("student_id", "==", uid).where("course_id", "==", courseId).where("lesson_id", "==", lessonId).get();
+    return snap.size;
+}
+
+/** Track how answers grow between server contacts; huge instant jumps = pasted/injected text. */
+export function integrityUpdate(a: Attempt, patch: Record<string, any>, now: number) {
+    const dt = Math.max(0.5, (now - (a.last_contact || a.started_at)) / 1000);
+    const flags = { ...(a.flags || {}) };
+    for (const [qid, val] of Object.entries(patch)) {
+        if (typeof val !== "string") continue;
+        const before = typeof a.answers?.[qid] === "string" ? a.answers[qid].length : 0;
+        const delta = val.length - before;
+        if (delta <= 0) continue;
+        const rate = delta / dt;
+        const f = flags[qid] || { jumps: 0, max_jump: 0, max_rate: 0 };
+        if (delta >= PASTE_MIN_CHARS && rate > PASTE_RATE) f.jumps += 1;
+        f.max_jump = Math.max(f.max_jump, delta);
+        f.max_rate = Math.max(f.max_rate, Math.round(rate * 10) / 10);
+        flags[qid] = f;
+    }
+    return flags;
+}
+
+/** Grade the stored answers and write the submission. Idempotent: only an in_progress attempt is finalized. */
+export async function finalizeAttempt(uid: string, lessonId: string, reason: "submit" | "timeout" | "tabs", request?: Request) {
+    const ref = attemptRef(uid, lessonId);
+    const pre = await ref.get();
+    if (!pre.exists) return null;
+    const a0 = pre.data() as Attempt;
+    if (a0.status !== "in_progress") return { already: true as const };
+
+    const found = await loadLesson(a0.course_id, lessonId);
+    const questions: any[] = found?.lesson?.questions || [];
+    const privSnap = await adminDb.doc(`courses/${a0.course_id}/private/exam_answers`).get();
+    const lessonAnswers = (privSnap.exists ? privSnap.data() : {})?.[String(lessonId)] || {};
+
+    const result = await adminDb.runTransaction(async (t) => {
+        const snap = await t.get(ref);
+        const a = snap.data() as Attempt;
+        if (!a || a.status !== "in_progress") return null;
+        const answers = a.answers || {};
+        let full = 0, earned = 0, mcqT = 0, mcqE = 0, essay = false;
+        const suspicious: Record<string, any> = {};
+        for (const q of questions) {
+            const pts = Number(q.points) || 1;
+            full += pts;
+            if (q.type === "essay") {
+                essay = true;
+                const ans = typeof answers[q.id] === "string" ? answers[q.id] : "";
+                const f = a.flags?.[q.id];
+                const ty = a.typing?.[q.id];
+                const typedTooLittle = ans.length > 40 && (ty?.keys ?? 0) < ans.length * 0.5;
+                if ((f && f.jumps > 0) || typedTooLittle || (ty?.blocked ?? 0) > 0) {
+                    suspicious[q.id] = { jumps: f?.jumps ?? 0, max_jump: f?.max_jump ?? 0, max_rate: f?.max_rate ?? 0, keys: ty?.keys ?? 0, length: ans.length, blocked_pastes: ty?.blocked ?? 0, typed_too_little: typedTooLittle };
+                }
+            } else {
+                mcqT += pts;
+                const correct = lessonAnswers[String(q.id)] ?? q.correctAnswer;
+                if (correct !== undefined && answers[q.id] === correct) {
+                    mcqE += pts;
+                    earned += pts;
+                }
+            }
+        }
+        const score = essay ? (mcqT > 0 ? Math.round((mcqE / mcqT) * 100) : 100) : full > 0 ? Math.round((earned / full) * 100) : 0;
+
+        const subRefs = [1, 2, 3].map((n) => adminDb.collection("submissions").doc(`${uid}_${lessonId}_${n}`));
+        const subSnaps = await Promise.all(subRefs.map((r) => t.get(r)));
+        const idx = subSnaps.findIndex((s) => !s.exists);
+        const nowIso = new Date().toISOString();
+        if (idx === -1) {
+            t.update(ref, { status: "submitted", submitted_at: Date.now(), end_reason: "max_attempts" });
+            return { score, needs_grading: essay, attempt: MAX_ATTEMPTS, maxed: true, submissionId: null as string | null, a };
+        }
+        t.set(subRefs[idx], {
+            id: subRefs[idx].id,
+            student_id: uid,
+            student_name: a.student_name,
+            course_id: a.course_id,
+            instructor_id: a.instructor_id,
+            lesson_id: lessonId,
+            attempt: idx + 1,
+            type: a.type || "exam",
+            score,
+            answers,
+            needs_grading: essay,
+            end_reason: reason,
+            tab_switches: a.tab_switches || 0,
+            started_at: new Date(a.started_at).toISOString(),
+            suspicious_paste: Object.keys(suspicious).length ? suspicious : null,
+            submitted_at: nowIso,
+            created_at: nowIso,
+        });
+        t.update(ref, { status: "submitted", submitted_at: Date.now(), end_reason: reason, submission_id: subRefs[idx].id });
+        return { score, needs_grading: essay, attempt: idx + 1, maxed: false, submissionId: subRefs[idx].id, a, suspicious };
+    });
+    if (!result) return { already: true as const };
+
+    const reasonAr = reason === "timeout" ? " (انتهى الوقت وتم التسليم تلقائياً)" : reason === "tabs" ? " (تم الإنهاء بسبب الخروج من الصفحة 3 مرات)" : "";
+    await logServerActivity(
+        {
+            action: "exam_submitted",
+            category: "course",
+            title: "تسليم اختبار",
+            description: `قام ${result.a.student_name} بتسليم ${result.a.type === "assignment" ? "واجب" : "اختبار"} (المحاولة ${result.attempt} من ${MAX_ATTEMPTS}) — الدرجة ${result.score}%${reasonAr}${result.suspicious && Object.keys(result.suspicious).length ? " ⚠️ مشتبه في لصق إجابات مقالية" : ""}`,
+            status: "success",
+            user_id: uid,
+            user_name: result.a.student_name,
+            user_role: "student",
+            target_user_id: result.a.instructor_id,
+            metadata: { course_id: result.a.course_id, lesson_id: String(lessonId), submission_id: result.submissionId, score: result.score, attempt: result.attempt, reason },
+        },
+        request,
+    );
+    return { already: false as const, score: result.score, needs_grading: result.needs_grading, attempt: result.attempt, maxed: result.maxed };
+}

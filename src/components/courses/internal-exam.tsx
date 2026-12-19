@@ -9,8 +9,7 @@ import { Label } from "@/components/ui/label"
 import { Progress } from "@/components/ui/progress"
 import { Badge } from "@/components/ui/badge"
 import { toast } from "sonner"
-import { db, auth } from "@/lib/firebase/config"
-import { doc, setDoc, collection, serverTimestamp } from "firebase/firestore"
+import { ExamRunner, type FinishInfo } from "./exam-runner"
 
 import { Textarea } from "@/components/ui/textarea"
 
@@ -40,145 +39,33 @@ interface InternalExamProps {
 }
 
 export function InternalExam({ courseId, lessonId, examData, onComplete, type = 'exam', initialSubmission }: InternalExamProps) {
-    const [started, setStarted] = useState(!!initialSubmission)
-    const durationInMinutes = parseInt(examData.duration) || 30 // Default to 30 if data is missing or invalid
-    const [timeLeft, setTimeLeft] = useState(durationInMinutes * 60)
-    const [currentQuestion, setCurrentQuestion] = useState(0)
     const [answers, setAnswers] = useState<Record<string, any>>(initialSubmission?.answers || {})
-    const [isSubmitting, setIsSubmitting] = useState(false)
     const [isFinished, setIsFinished] = useState(!!initialSubmission)
     const [score, setScore] = useState(initialSubmission?.score || 0)
     const [showReview, setShowReview] = useState(!!initialSubmission)
     const [resultsFilter, setResultsFilter] = useState<'all' | 'correct' | 'wrong' | 'skipped'>('all')
-    const [tabSwitchCount, setTabSwitchCount] = useState(0)
-    const MAX_TAB_SWITCHES = 3
 
     useEffect(() => {
         if (initialSubmission) {
             setScore(initialSubmission.score || 0)
             setIsFinished(true)
             setShowReview(true)
-            setStarted(true)
             setAnswers(initialSubmission.answers || {})
         }
     }, [initialSubmission])
 
     const hasEssayQuestions = examData.questions.some(q => q.type === 'essay')
 
-    const finishExam = useCallback(async () => {
-        if (isFinished) return
-        setIsSubmitting(true)
-
-        let mcqTotalPoints = 0
-        let mcqEarnedPoints = 0
-        let fullTotalPoints = 0
-        let fullEarnedPoints = 0
-
-        examData.questions.forEach((q) => {
-            const qPts = q.points || 1
-            fullTotalPoints += qPts
-            if (q.type !== 'essay') {
-                mcqTotalPoints += qPts
-                if (answers[q.id] === q.correctAnswer) {
-                    mcqEarnedPoints += qPts
-                    fullEarnedPoints += qPts
-                }
-            }
-        })
-
-        // If it has essay questions, the INITIAL score shown is based ONLY on MCQs
-        // This is to avoid student confusion (e.g. seeing 50% when they got all MCQs right)
-        const finalScore = hasEssayQuestions
-            ? (mcqTotalPoints > 0 ? Math.round((mcqEarnedPoints / mcqTotalPoints) * 100) : 100)
-            : (fullTotalPoints > 0 ? Math.round((fullEarnedPoints / fullTotalPoints) * 100) : 0)
-
-        setScore(finalScore)
-
-        try {
-            const res = await fetch("/api/courses/exams/submit", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
-                    courseId,
-                    lessonId,
-                    type,
-                    answers,
-                }),
-            })
-
-            const data = await res.json().catch(() => ({}))
-            if (!res.ok) {
-                throw new Error(data.error || "فشل تسليم الاختبار")
-            }
-
-            const earnedScore = data.score ?? finalScore
-            setScore(earnedScore)
-            setIsFinished(true)
-            setShowReview(true) // Open review automatically
-            if (data.needs_grading || hasEssayQuestions) {
-                toast.success("تم تسليم إجاباتك بنجاح! بانتظار تصحيح المدرس للأسئلة المقالية.")
-            } else {
-                toast.success(`تم تسليم الاختبار بنجاح! درجتك: ${earnedScore}%`)
-            }
-            onComplete(earnedScore)
-        } catch (error: any) {
-            console.error("Error submitting exam:", error)
-            toast.error(error.message || "حدث خطأ أثناء حفظ النتيجة")
-        } finally {
-            setIsSubmitting(false)
-        }
-    }, [answers, examData.questions, courseId, lessonId, onComplete, isFinished, hasEssayQuestions])
-
-    useEffect(() => {
-        if (started && timeLeft > 0 && !isFinished) {
-            const timer = setInterval(() => {
-                setTimeLeft((prev) => prev - 1)
-            }, 1000)
-            return () => clearInterval(timer)
-        } else if (started && timeLeft === 0 && !isFinished) {
-            toast.info("انتهى الوقت المحدد! جاري تسليم إجاباتك تلقائياً...")
-            finishExam()
-        }
-    }, [started, timeLeft, isFinished, finishExam])
-
-    useEffect(() => {
-        if (!started || isFinished) return
-
-        const handleVisibilityChange = () => {
-            if (document.hidden) {
-                setTabSwitchCount(prev => {
-                    const newCount = prev + 1
-                    if (newCount >= MAX_TAB_SWITCHES) {
-                        toast.error("تم تجاوز عدد المرات المسموح بها لتغيير التبويب. جاري إنهاء الاختبار...")
-                        finishExam()
-                    } else {
-                        toast.warning(`تحذير: لقد خرجت من صفحة الاختبار. (محاولة ${newCount} من ${MAX_TAB_SWITCHES})`)
-                    }
-                    return newCount
-                })
-            }
-        }
-
-        const handleBlur = () => {
-            // Some browsers trigger blur when switching windows
-            handleVisibilityChange()
-        }
-
-        document.addEventListener("visibilitychange", handleVisibilityChange)
-        window.addEventListener("blur", handleBlur)
-
-        return () => {
-            document.removeEventListener("visibilitychange", handleVisibilityChange)
-            window.removeEventListener("blur", handleBlur)
-        }
-    }, [started, isFinished, finishExam])
-
-    const formatTime = (seconds: number) => {
-        const mins = Math.floor(seconds / 60)
-        const secs = seconds % 60
-        return `${mins}:${secs.toString().padStart(2, '0')}`
-    }
-
+    const handleFinished = useCallback((info: FinishInfo) => {
+        setAnswers(info.answers)
+        setScore(info.score)
+        setIsFinished(true)
+        setShowReview(true)
+        if (info.maxed) toast.error("استنفدت الحد الأقصى للمحاولات (3)")
+        else if (info.needs_grading) toast.success("تم تسليم إجاباتك! بانتظار تصحيح المدرس للأسئلة المقالية.")
+        else toast.success(`تم تسليم الاختبار! درجتك: ${info.score}%`)
+        onComplete(info.score)
+    }, [onComplete])
     if (!examData.questions || examData.questions.length === 0) {
         return (
             <div className="flex flex-col items-center justify-center p-12 text-center bg-muted/20 rounded-xl border-2 border-dashed">
@@ -416,178 +303,17 @@ export function InternalExam({ courseId, lessonId, examData, onComplete, type = 
         )
     }
 
-    if (!started) {
-        return (
-            <Card className="max-w-2xl mx-auto border-2 shadow-xl">
-                <CardHeader className="text-center">
-                    <CardTitle className="text-2xl font-bold">{examData.title}</CardTitle>
-                    <CardDescription>{examData.description}</CardDescription>
-                </CardHeader>
-                <CardContent className="space-y-6">
-                    <div className="grid grid-cols-2 gap-4">
-                        <div className="bg-primary/5 p-4 rounded-xl flex items-center gap-3">
-                            <Timer className="h-6 w-6 text-primary" />
-                            <div>
-                                <p className="text-[10px] font-bold text-muted-foreground">المدة المحددة</p>
-                                <p className="font-bold">{examData.duration} دقيقة</p>
-                            </div>
-                        </div>
-                        <div className="bg-primary/5 p-4 rounded-xl flex items-center gap-3">
-                            <CheckCircle2 className="h-6 w-6 text-primary" />
-                            <div>
-                                <p className="text-[10px] font-bold text-muted-foreground">عدد الأسئلة</p>
-                                <p className="font-bold">{examData.questions.length} سؤال</p>
-                            </div>
-                        </div>
-                    </div>
-                    {hasEssayQuestions && (
-                        <div className="p-4 bg-blue-50 border border-blue-200 rounded-xl flex items-start gap-3">
-                            <HelpCircle className="h-5 w-5 text-blue-600 mt-0.5" />
-                            <div className="text-xs text-blue-800 space-y-1">
-                                <p className="font-bold">ملاحظة حول التصحيح:</p>
-                                <p>هذا الاختبار يحتوي على أسئلة مقالية، سيقوم المدرس بمراجعة إجاباتك وتصحيحها يدوياً لعرض درجتك النهائية.</p>
-                            </div>
-                        </div>
-                    )}
-                </CardContent>
-                <CardFooter className="flex flex-col gap-4">
-                    <div className="bg-orange-50 border border-orange-200 p-4 rounded-xl text-xs text-orange-800 space-y-2">
-                        <p className="font-bold flex items-center gap-2">
-                            <AlertCircle className="h-4 w-4" />
-                            تنبيه هام قبل البدء:
-                        </p>
-                        <ul className="list-disc list-inside space-y-1">
-                            <li>عند الخروج من هذه الصفحة أو تغيير التبويب سيتم احتساب محاولة غش.</li>
-                            <li>يُسمح لك بترك الصفحة مرتين فقط؛ في المرة الثالثة سيتم إنهاء الاختبار تلقائياً.</li>
-                            <li>تأكد من استقرار الإنترنت قبل البدء.</li>
-                        </ul>
-                    </div>
-                    <Button className="w-full text-lg h-14 font-bold" onClick={() => setStarted(true)}>
-                        بدء الاختبار الآن
-                    </Button>
-                </CardFooter>
-            </Card>
-        )
-    }
-
-    const currentQ = examData.questions[currentQuestion]
-    const progress = ((currentQuestion + 1) / examData.questions.length) * 100
 
     return (
-        <div className="space-y-6 max-w-3xl mx-auto">
-            {/* Header / Progress */}
-            <div className="flex flex-col md:flex-row items-center justify-between gap-4 sticky top-0 z-20 bg-background/95 backdrop-blur py-4 border-b">
-                <div className="flex items-center gap-4 w-full md:w-auto">
-                    <div className={`flex items-center gap-2 px-4 py-2 rounded-full font-mono font-bold text-lg shadow-sm border ${timeLeft < 60 ? 'bg-red-50 text-red-600 border-red-200 animate-pulse' : 'bg-primary/10 text-primary border-primary/20'}`}>
-                        <Timer className="h-5 w-5" />
-                        {formatTime(timeLeft)}
-                    </div>
-                </div>
-                <div className="flex-1 w-full space-y-1">
-                    <div className="flex justify-between text-[10px] font-bold px-1 text-muted-foreground">
-                        <span>السؤال {currentQuestion + 1} من {examData.questions.length}</span>
-                        <span>{Math.round(progress)}%</span>
-                    </div>
-                    <Progress value={progress} className="h-1.5" />
-                </div>
-                <Button variant="destructive" size="sm" onClick={() => {
-                    if (confirm("هل أنت متأكد من رغبتك في تسليم الاختبار الآن؟")) finishExam()
-                }}>
-                    إنهاء وتسليم
-                </Button>
-            </div>
-
-            {/* Question Card */}
-            <Card className="border-2 shadow-lg min-h-[400px] flex flex-col">
-                <CardContent className="p-8 flex-1">
-                    <div className="flex flex-col gap-6 mb-8">
-                        {(currentQ.imageUrl || currentQ.image_url) && (
-                            <div className="w-full border rounded-2xl overflow-hidden bg-muted/30 aspect-video flex items-center justify-center relative group">
-                                <img
-                                    src={`/api/storage/sign?url=${encodeURIComponent(currentQ.imageUrl || currentQ.image_url || "")}&courseId=${encodeURIComponent(courseId)}`}
-                                    className="w-full h-full object-contain transition-opacity duration-300"
-                                    alt="Question content"
-                                    onLoad={(e) => (e.currentTarget.style.opacity = '1')}
-                                    onError={(e) => {
-                                        console.error("Exam Image Failed to load:", currentQ.imageUrl || currentQ.image_url)
-                                        e.currentTarget.src = "/placeholder-image.png" 
-                                    }}
-                                />
-                                <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity bg-black/5 pointer-events-none">
-                                    <Badge variant="outline" className="bg-background/80">توضيح السؤال</Badge>
-                                </div>
-                            </div>
-                        )}
-                        <h2 className={`text-xl font-bold leading-relaxed ${!currentQ.text ? 'text-muted-foreground italic text-sm' : ''}`}>
-                            {currentQ.text || "انظر للصورة المرفقة للإجابة على السؤال"}
-                        </h2>
-                    </div>
-
-                    {currentQ.type === 'essay' ? (
-                        <div className="space-y-4">
-                            <Label className="font-bold flex items-center gap-2">
-                                <FileText className="h-4 w-4 text-primary" />
-                                اكتب إجابتك هنا:
-                            </Label>
-                            <Textarea
-                                value={answers[currentQ.id] || ""}
-                                onChange={(e) => setAnswers({ ...answers, [currentQ.id]: e.target.value })}
-                                placeholder="اكتب إجابتك بشكل مفصل..."
-                                className="min-h-[200px] text-lg leading-relaxed border-2 focus:border-primary transition-all p-4 rounded-xl"
-                            />
-                        </div>
-                    ) : (
-                        <RadioGroup
-                            value={answers[currentQ.id]?.toString()}
-                            onValueChange={(val) => setAnswers({ ...answers, [currentQ.id]: parseInt(val) })}
-                            className="space-y-4"
-                        >
-                            {currentQ.options.map((opt, idx) => (
-                                <div
-                                    key={idx}
-                                    className={`flex items-center space-x-2 space-x-reverse border-2 rounded-xl p-4 transition-all cursor-pointer hover:bg-muted ${answers[currentQ.id] === idx ? 'border-primary bg-primary/5 shadow-inner' : 'border-transparent bg-zinc-50'}`}
-                                    onClick={() => setAnswers({ ...answers, [currentQ.id]: idx })}
-                                >
-                                    <RadioGroupItem value={idx.toString()} id={`q-${currentQ.id}-opt-${idx}`} />
-                                    <Label htmlFor={`q-${currentQ.id}-opt-${idx}`} className="flex-1 cursor-pointer font-bold text-base leading-relaxed pr-2">
-                                        {opt}
-                                    </Label>
-                                </div>
-                            ))}
-                        </RadioGroup>
-                    )}
-                </CardContent>
-                <CardFooter className="flex justify-between items-center p-6 bg-muted/20 border-t">
-                    <Button
-                        variant="outline"
-                        disabled={currentQuestion === 0}
-                        onClick={() => setCurrentQuestion(prev => prev - 1)}
-                        className="gap-2"
-                    >
-                        <ArrowRight className="h-4 w-4" />
-                        السابق
-                    </Button>
-
-                    {currentQuestion === examData.questions.length - 1 ? (
-                        <Button
-                            className="px-8 gap-2"
-                            onClick={finishExam}
-                            disabled={isSubmitting}
-                        >
-                            {isSubmitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
-                            تسليم الإجابات
-                        </Button>
-                    ) : (
-                        <Button
-                            className="gap-2"
-                            onClick={() => setCurrentQuestion(prev => prev + 1)}
-                        >
-                            التالي
-                            <ArrowLeft className="h-4 w-4" />
-                        </Button>
-                    )}
-                </CardFooter>
-            </Card>
-        </div>
+        <ExamRunner
+            courseId={courseId}
+            lessonId={lessonId}
+            title={examData.title}
+            description={examData.description}
+            duration={examData.duration}
+            questions={examData.questions as any}
+            type={type}
+            onFinished={handleFinished}
+        />
     )
 }

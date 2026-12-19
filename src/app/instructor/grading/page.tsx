@@ -1,4 +1,5 @@
 "use client"
+import { PasteFlag } from "@/components/courses/paste-flag"
 
 import { useState, useEffect } from "react"
 import { auth, db } from "@/lib/firebase/config"
@@ -309,6 +310,7 @@ export default function InstructorGradingPage() {
                                                 <div className="p-4 rounded-xl bg-zinc-50 border whitespace-pre-wrap text-sm leading-relaxed min-h-[100px]">
                                                     {selectedSubmission.answers[q.id] || <span className="text-red-400 italic">لم يقم الطالب بالإجابة</span>}
                                                 </div>
+                                                <PasteFlag info={selectedSubmission.suspicious_paste?.[q.id]} />
                                             </div>
                                             <div className="space-y-2">
                                                 <Label className="text-xs font-bold text-primary">رصد الدرجة (من {q.points || 1}):</Label>
