@@ -23,7 +23,8 @@ import {
     BarChart3,
     Lock,
     Crown,
-    UserCog
+    UserCog,
+    LifeBuoy
 } from "lucide-react"
 import { DashboardSkeleton } from "@/components/skeletons"
 import {
@@ -51,6 +52,7 @@ const adminNavItems = [
     { name: "نظرة عامة", href: "/admin", icon: LayoutDashboard },
     { name: "المؤشرات والمالية (KPIs)", href: "/admin/kpis", icon: BarChart3 },
     { name: "سجل النشاطات (Logs)", href: "/admin/logs", icon: Activity },
+    { name: "تذاكر الدعم", href: "/admin/tickets", icon: LifeBuoy },
     { name: "مراجعة الكورسات", href: "/admin/courses", icon: CheckSquare },
     { name: "المستخدمين", href: "/admin/users", icon: Users },
     { name: "فريق العمل", href: "/admin/team", icon: UserCog },

@@ -31,6 +31,7 @@ export const PERMISSIONS = [
     "settings.manage",       // Platform settings
     "plans.manage",          // Instructor subscription plans: approve requests, assign plans
     "users.manage_roles",    // Change any user's role (admin only — never give to staff)
+    "tickets.manage",        // Support tickets: view, take, note, close
     "team.view",             // Team page: staff members and what each one did (admin only)
 ] as const
 
@@ -55,6 +56,7 @@ const ROLE_PERMISSIONS: Record<StaffRole, readonly Permission[]> = {
         "users.manage_status",
         "users.verify",
         "courses.view",
+        "tickets.manage",
     ],
     // المالية: كل ما يخص الفلوس — بدون إدارة الحسابات أو المحتوى
     finance_manager: [
@@ -145,6 +147,7 @@ export const ADMIN_ROUTE_PERMISSIONS: { href: string; permission: Permission }[]
     { href: "/admin/settings", permission: "settings.manage" },
     { href: "/admin/plans", permission: "plans.manage" },
     { href: "/admin/team", permission: "team.view" },
+    { href: "/admin/tickets", permission: "tickets.manage" },
     { href: "/admin", permission: "dashboard.view" },
 ]
 

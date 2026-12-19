@@ -10,6 +10,7 @@ import {
     PopoverContent,
     PopoverTrigger,
 } from "@/components/ui/popover"
+import { TICKET_CATEGORIES, categoryLabel, normalizePhone, parseIntake, type Intake } from "@/lib/ticket-categories"
 
 interface ChatMessage {
     id: string
@@ -40,6 +41,24 @@ function getChatSessionId(): string {
         return Math.random().toString(36).slice(2) + Date.now().toString(36)
     }
 }
+
+const INTAKE_KEY = "manara_chat_intake"
+const TICKETS_KEY = "manara_support_tickets"
+type StoredTicket = { id: string; token: string; number: number }
+
+function readJSON<T>(key: string, fallback: T): T {
+    try {
+        const v = localStorage.getItem(key)
+        return v ? (JSON.parse(v) as T) : fallback
+    } catch {
+        return fallback
+    }
+}
+function storeTicket(t: StoredTicket) {
+    const list = readJSON<StoredTicket[]>(TICKETS_KEY, []).filter((x) => x.id !== t.id)
+    localStorage.setItem(TICKETS_KEY, JSON.stringify([...list, t].slice(-10)))
+}
+const nowTime = () => new Date().toLocaleTimeString("ar-EG", { hour: "2-digit", minute: "2-digit" })
 
 /** Only http(s) links are ever rendered as anchors. */
 function safeHref(url: string): string | null {
@@ -142,6 +161,91 @@ export function SupportButton() {
     const [inputValue, setInputValue] = useState("")
     const [isTyping, setIsTyping] = useState(false)
     const chatEndRef = useRef<HTMLDivElement>(null)
+    const [intake, setIntake] = useState<Intake | null>(null)
+    const [form, setForm] = useState({ name: "", phone: "", category: "" })
+    const [formError, setFormError] = useState("")
+    const [escalating, setEscalating] = useState(false)
+    const [ticketNo, setTicketNo] = useState<number | null>(null)
+
+    useEffect(() => {
+        const saved = parseIntake(readJSON<any>(INTAKE_KEY, null))
+        if (saved) {
+            setIntake(saved)
+            setForm({ name: saved.name, phone: saved.phone, category: saved.category })
+        }
+    }, [])
+
+    const addBot = (text: string) => setMessages((prev) => [...prev, { id: String(Date.now() + Math.random()), role: "assistant", text, time: nowTime() }])
+
+    // Tell the visitor when the support team closed one of their tickets.
+    const checkTickets = async () => {
+        const stored = readJSON<StoredTicket[]>(TICKETS_KEY, [])
+        try {
+            const res = await fetch("/api/support/tickets/status", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ tickets: stored.map(({ id, token }) => ({ id, token })) }),
+            })
+            const data = await res.json()
+            const closed = new Set<string>()
+            for (const t of data.tickets || []) {
+                if (t.notify && t.message) {
+                    addBot(t.message)
+                    setActiveTab("ai-chat")
+                    setIsOpen(true)
+                }
+                if (t.status === "closed") closed.add(t.id)
+            }
+            if (closed.size) localStorage.setItem(TICKETS_KEY, JSON.stringify(stored.filter((s) => !closed.has(s.id))))
+        } catch {}
+    }
+    useEffect(() => {
+        checkTickets()
+        const i = setInterval(checkTickets, 120_000)
+        return () => clearInterval(i)
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [])
+    useEffect(() => {
+        if (isOpen) checkTickets()
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [isOpen])
+
+    const saveIntake = () => {
+        const parsed = parseIntake(form)
+        if (!parsed) {
+            setFormError(!form.name.trim() || form.name.trim().length < 2 ? "اكتب اسمك" : !normalizePhone(form.phone) ? "رقم الموبايل مش صحيح (مثال: 01012345678)" : "اختار نوع المشكلة")
+            return
+        }
+        setFormError("")
+        setIntake(parsed)
+        localStorage.setItem(INTAKE_KEY, JSON.stringify(parsed))
+        addBot(`أهلاً ${parsed.name.split(" ")[0]} 👋\nنوع المشكلة: **${categoryLabel(parsed.category)}**\n\nاحكيلي شكوتك بالتفصيل وأنا هحاول أحلها، ولو معرفتش هحوّلها لفريق دعم المنصة.`)
+    }
+
+    const escalate = async () => {
+        if (!intake || escalating) return
+        setEscalating(true)
+        try {
+            const res = await fetch("/api/support/tickets", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ session_id: getChatSessionId(), intake }),
+            })
+            const data = await res.json()
+            if (!res.ok) throw new Error(data.error)
+            storeTicket({ id: data.id, token: data.token, number: data.number })
+            setTicketNo(data.number)
+            addBot(
+                data.existed
+                    ? `📌 شكوتك متسجلة بالفعل عند فريق دعم المنصة برقم #${data.number}، وهيتواصلوا معاك على ${intake.phone}.`
+                    : `📌 تمام، حوّلت شكوتك لفريق دعم المنصة برقم #${data.number}. هيتواصلوا معاك على ${intake.phone} في أقرب وقت، ولما تتحل هبلغك هنا.`,
+            )
+        } catch (e: any) {
+            addBot(e?.message || "معرفتش أسجل الشكوى دلوقتي، جرّب تاني أو كلّمنا واتساب.")
+        } finally {
+            setEscalating(false)
+        }
+    }
 
     useEffect(() => {
         if (activeTab === "ai-chat") {
@@ -171,10 +275,14 @@ export function SupportButton() {
             const res = await fetch("/api/ai/support", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ message: query, session_id: getChatSessionId() })
+                body: JSON.stringify({ message: query, session_id: getChatSessionId(), intake })
             })
 
             const data = await res.json()
+            if (data.ticket?.id && data.ticket?.token) {
+                storeTicket({ id: data.ticket.id, token: data.ticket.token, number: data.ticket.number })
+                setTicketNo(data.ticket.number)
+            }
             const replyMsg: ChatMessage = {
                 id: String(Date.now() + 1),
                 role: "assistant",
@@ -308,8 +416,34 @@ export function SupportButton() {
                         </div>
                     )}
 
+                    {/* Intake form: name, phone and category before chatting */}
+                    {activeTab === "ai-chat" && !intake && (
+                        <div className="flex flex-col h-[480px] bg-background p-4 gap-3 overflow-y-auto" dir="rtl">
+                            <p className="text-sm font-bold">قبل ما نبدأ، عرّفنا بيك علشان لو احتجنا نحوّل شكوتك لفريق الدعم يتواصلوا معاك:</p>
+                            <Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="اسمك" maxLength={80} className="h-11" />
+                            <Input value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} placeholder="رقم موبايلك (01xxxxxxxxx)" inputMode="tel" dir="ltr" className="h-11 text-right" />
+                            <div className="text-xs font-bold text-muted-foreground">نوع المشكلة</div>
+                            <div className="grid grid-cols-2 gap-2">
+                                {TICKET_CATEGORIES.map((c) => (
+                                    <button
+                                        key={c.id}
+                                        type="button"
+                                        onClick={() => setForm({ ...form, category: c.id })}
+                                        className={`text-xs font-bold rounded-xl border-2 px-2 py-2 text-right transition ${form.category === c.id ? "border-primary bg-primary/10" : "border-border hover:border-primary/50"}`}
+                                    >
+                                        {c.icon} {c.label}
+                                    </button>
+                                ))}
+                            </div>
+                            {formError && <p className="text-xs font-bold text-red-600">{formError}</p>}
+                            <Button onClick={saveIntake} className="h-11 font-bold">
+                                ابدأ المحادثة
+                            </Button>
+                        </div>
+                    )}
+
                     {/* AI Chat View */}
-                    {activeTab === "ai-chat" && (
+                    {activeTab === "ai-chat" && intake && (
                         <div className="flex flex-col h-[480px] bg-background">
                             {/* Messages List */}
                             <div className="flex-1 p-4 overflow-y-auto space-y-3.5 text-sm custom-scrollbar">
@@ -359,6 +493,21 @@ export function SupportButton() {
                                 )}
                                 <div ref={chatEndRef} />
                             </div>
+
+                            {messages.some((m) => m.role === "user") && (
+                                <div className="px-3 py-1.5 border-t bg-amber-50 dark:bg-amber-950/30 flex items-center justify-between gap-2 text-[11px]">
+                                    {ticketNo ? (
+                                        <span className="font-bold text-amber-800 dark:text-amber-300">📌 شكوتك عند فريق الدعم برقم #{ticketNo}</span>
+                                    ) : (
+                                        <>
+                                            <span className="font-bold text-amber-800 dark:text-amber-300">الآلي محلّش مشكلتك؟</span>
+                                            <button onClick={escalate} disabled={escalating} className="font-bold bg-amber-500 hover:bg-amber-600 text-white rounded-full px-3 py-1 disabled:opacity-60">
+                                                {escalating ? "بيتسجل..." : "ابعتها لفريق الدعم"}
+                                            </button>
+                                        </>
+                                    )}
+                                </div>
+                            )}
 
                             {/* Quick Suggestions Chips (No Scrollbar, smooth pills) */}
                             <div className="px-3 py-2 border-t bg-muted/20 flex gap-2 overflow-x-auto whitespace-nowrap no-scrollbar scroll-smooth">

@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server"
 import { checkRateLimitAsync, getClientIp } from "@/lib/rate-limiter"
+import { categoryLabel, parseIntake } from "@/lib/ticket-categories"
+import { chatKey, createTicket, recordChat } from "@/lib/support-tickets"
 
 /**
  * Support chatbot.
@@ -93,8 +95,11 @@ function cleanAiReply(reply: string): string {
         .replace(FOREIGN_SCRIPT_G, "")
 }
 
+/** The agent appends this marker (or returns escalate: true) when it can't solve the problem → open a ticket. */
+const ESCALATE_MARK = /\[\[\s*ESCALATE\s*\]\]/gi
+
 /** Ask the n8n AI agent. Returns null on any failure (not configured, down, timeout, quota, bad response). */
-async function askN8n(payload: Record<string, unknown>): Promise<string | null> {
+async function askN8n(payload: Record<string, unknown>): Promise<{ reply: string; escalate: boolean } | null> {
     const url = process.env.N8N_CHAT_WEBHOOK_URL
     const secret = process.env.N8N_CHAT_SECRET
     if (!url || !secret) return null
@@ -117,7 +122,9 @@ async function askN8n(payload: Record<string, unknown>): Promise<string | null> 
         const item = Array.isArray(data) ? data[0] : data
         const reply = item?.reply ?? item?.output ?? item?.text
         if (typeof reply !== "string" || !reply.trim()) return null
-        return cleanAiReply(reply.trim()).slice(0, 4000)
+        const escalate = item?.escalate === true || ESCALATE_MARK.test(reply)
+        ESCALATE_MARK.lastIndex = 0
+        return { reply: cleanAiReply(reply.replace(ESCALATE_MARK, "").trim()).slice(0, 4000), escalate }
     } catch (e: any) {
         console.warn("n8n chat failed:", e?.name === "AbortError" ? "timeout" : e?.message)
         return null
@@ -159,21 +166,30 @@ export async function POST(request: Request) {
         const user = await getServerAuth(request).catch(() => null)
         const userName = user?.profile?.full_name || user?.email || "زائر للمنصة"
 
+        const intake = parseIntake(body?.intake)
+        const memKey = sessionId ? chatKey(user?.uid, sessionId) : null
+
         // AI path — protect the free Gemini quota with an extra daily cap per user/IP.
         let reply: string | null = null
+        let escalate = false
         let source: "ai" | "fallback" = "fallback"
         const daily = await checkRateLimitAsync(`ai_day_${user?.uid || ip}`, 150, 24 * 60 * 60)
         if (daily.success && sessionId) {
-            reply = await askN8n({
+            const ai = await askN8n({
                 message,
                 // Memory key: scoped to the account when logged in so sessions can't be mixed up
-                session_id: user ? `u_${user.uid}_${sessionId}` : `g_${sessionId}`,
+                session_id: memKey,
                 user: {
-                    first_name: String(user?.profile?.full_name || "").split(" ")[0] || null,
+                    first_name: (intake?.name || String(user?.profile?.full_name || "")).split(" ")[0] || null,
                     role: user?.role || "guest",
+                    complaint_category: intake ? categoryLabel(intake.category) : null,
                 },
             })
-            if (reply) source = "ai"
+            if (ai) {
+                reply = ai.reply
+                escalate = ai.escalate
+                source = "ai"
+            }
         }
 
         let matched = false
@@ -181,6 +197,27 @@ export async function POST(request: Request) {
             const canned = cannedReply(message)
             reply = canned.reply
             matched = canned.matched
+        }
+
+        // Transcript + ticket (only once the visitor filled name / phone / category)
+        let ticket: { id: string; number: number; token: string } | null = null
+        if (memKey && intake) {
+            try {
+                await recordChat(memKey, intake, user?.uid || null, [
+                    { role: "user", text: message, at: Date.now() },
+                    { role: "assistant", text: reply.slice(0, 2000), at: Date.now() },
+                ])
+                if (escalate) {
+                    const t = await createTicket(memKey, { intake, userId: user?.uid || null, userRole: user?.role, reason: "ai", request })
+                    ticket = { id: t.id, number: t.number, token: t.token }
+                    const note = t.existed
+                        ? `\n\n📌 شكوتك متسجلة عند فريق دعم المنصة برقم #${t.number}، وهيتواصلوا معاك على رقم ${intake.phone}.`
+                        : `\n\n📌 سجلت شكوتك لفريق دعم المنصة برقم #${t.number}. هيتواصلوا معاك على رقم ${intake.phone} في أقرب وقت، ولما تتحل هبلغك هنا.`
+                    reply = reply + note
+                }
+            } catch (e) {
+                console.warn("support transcript/ticket failed:", e)
+            }
         }
 
         // Log the interaction
@@ -208,7 +245,7 @@ export async function POST(request: Request) {
             console.warn("Failed to log AI activity:", logErr)
         }
 
-        return NextResponse.json({ reply, source })
+        return NextResponse.json({ reply, source, ticket })
     } catch (error) {
         console.error("AI support error:", error)
         return NextResponse.json({
