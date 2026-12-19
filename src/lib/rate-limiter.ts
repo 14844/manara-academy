@@ -6,11 +6,15 @@ const rateLimitMap = new Map<string, { count: number; resetTime: number }>();
 let upstashRedis: Redis | null = null;
 const upstashLimiters = new Map<string, Ratelimit>();
 
-if (process.env.UPSTASH_REDIS_REST_URL && process.env.UPSTASH_REDIS_REST_TOKEN) {
+// Vercel's Upstash integration injects KV_REST_API_*; a direct Upstash setup uses UPSTASH_REDIS_REST_*.
+const REDIS_URL = process.env.UPSTASH_REDIS_REST_URL || process.env.KV_REST_API_URL;
+const REDIS_TOKEN = process.env.UPSTASH_REDIS_REST_TOKEN || process.env.KV_REST_API_TOKEN;
+
+if (REDIS_URL && REDIS_TOKEN) {
     try {
         upstashRedis = new Redis({
-            url: process.env.UPSTASH_REDIS_REST_URL,
-            token: process.env.UPSTASH_REDIS_REST_TOKEN,
+            url: REDIS_URL,
+            token: REDIS_TOKEN,
         });
     } catch {
         console.warn("Failed to initialize Upstash Redis ratelimiter, falling back to in-memory");
