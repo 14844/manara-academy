@@ -1,0 +1,267 @@
+"use client"
+
+import { useCallback, useEffect, useMemo, useState } from "react"
+import Link from "next/link"
+import { Loader2, Phone, User, Clock, MessageCircleWarning } from "lucide-react"
+import { toast } from "sonner"
+import { Input } from "@/components/ui/input"
+import { TICKET_CATEGORIES, categoryLabel, type TicketStatus } from "@/lib/ticket-categories"
+
+type Row = {
+    id: string
+    number: number
+    status: TicketStatus
+    category: string
+    name: string
+    phone: string
+    subject: string
+    assignee_id: string | null
+    assignee_name: string | null
+    created_at: number
+    closed_at: number | null
+    closed_by_name: string | null
+    outcome: "solved" | "unsolved" | null
+    last_customer_at: number | null
+    last_agent_at: number | null
+}
+
+const ago =(ms: number) => {
+    const m = Math.max(0, Math.round((Date.now() - ms) / 60000))
+    if (m < 60) return `من ${m} دقيقة`
+    const h = Math.round(m / 60)
+    if (h < 48) return `من ${h} ساعة`
+    return `من ${Math.round(h / 24)} يوم`
+}
+
+/** How long the customer has been waiting (from when the ticket was opened). */
+// soft tints (readable in light and dark mode): tile = filled summary box, strip = side accent on ticket cards
+const AGES = [
+    { k: "fresh", label: "أقل من ساعة", max: 60, tile: "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300", strip: "border-s-emerald-500", badge: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300" },
+    { k: "warm", label: "من ساعة لـ 4 ساعات", max: 240, tile: "bg-amber-500/10 text-amber-700 dark:text-amber-300", strip: "border-s-amber-500", badge: "bg-amber-500/15 text-amber-700 dark:text-amber-300" },
+    { k: "late", label: "من 4 لـ 24 ساعة", max: 1440, tile: "bg-orange-500/10 text-orange-700 dark:text-orange-300", strip: "border-s-orange-500", badge: "bg-orange-500/15 text-orange-700 dark:text-orange-300" },
+    { k: "overdue", label: "أكتر من يوم", max: Infinity, tile: "bg-rose-500/15 text-rose-700 dark:text-rose-300", strip: "border-s-rose-500", badge: "bg-rose-500/20 text-rose-700 dark:text-rose-300" },
+] as const
+const ageOf = (r: { created_at: number }) => {
+    const mins = (Date.now() - r.created_at) / 60000
+    return AGES.find((a) => mins < a.max)!
+}
+const waited = (ms: number) => {
+    const m = Math.max(0, Math.floor((Date.now() - ms) / 60000))
+    if (m < 60) return `${m} دقيقة`
+    const h = Math.floor(m / 60)
+    if (h < 24) return `${h} ساعة${m % 60 ? ` و${m % 60} دقيقة` : ""}`
+    const d = Math.floor(h / 24)
+    return `${d} يوم${h % 24 ? ` و${h % 24} ساعة` : ""}`
+}
+
+type Tab = "open" | "mine" | "in_progress" | "closed"
+type Member = { uid: string; name: string; role: string; active: number; today: number; yesterday: number; before: number; total: number }
+
+export default function TicketsPage() {
+    const [rows, setRows] = useState<Row[]>([])
+    const [me, setMe] = useState<string | null>(null)
+    const [isAdmin, setIsAdmin] = useState(false)
+    const [team, setTeam] = useState<Member[]>([])
+    const [member, setMember] = useState<string>("all")
+    const [loading, setLoading] = useState(true)
+    const [tab, setTab] = useState<Tab>("open")
+    const [cat, setCat] = useState("all")
+    const [q, setQ] = useState("")
+    const [age, setAge] = useState<string>("all")
+
+    // support member: unassigned / mine / closed by me — admin: unassigned / with the team / closed
+    const TABS: { k: Tab; label: string; color: string }[] = isAdmin
+        ? [
+              { k: "open", label: "محدش استلمها", color: "text-red-600" },
+              { k: "in_progress", label: "شغالين عليها", color: "text-amber-600" },
+              { k: "closed", label: "مقفولة", color: "text-emerald-600" },
+          ]
+        : [
+              { k: "open", label: "محدش استلمها", color: "text-red-600" },
+              { k: "mine", label: "معايا", color: "text-primary" },
+              { k: "closed", label: "قفلتها", color: "text-emerald-600" },
+          ]
+
+    const load = useCallback(async () => {
+        try {
+            const res = await fetch("/api/admin/tickets", { cache: "no-store" })
+            const data = await res.json()
+            if (!res.ok) throw new Error(data.error)
+            setRows(data.tickets)
+            setMe(data.me?.uid || null)
+            setIsAdmin(!!data.isAdmin)
+            setTeam(data.team || [])
+        } catch (e: any) {
+            toast.error(e.message || "مقدرناش نحمّل التذاكر")
+        } finally {
+            setLoading(false)
+        }
+    }, [])
+    useEffect(() => {
+        load()
+        const i = setInterval(load, 20_000)
+        return () => clearInterval(i)
+    }, [load])
+
+    const inTab = useCallback(
+        (r: Row, k: Tab) => (k === "open" ? r.status === "open" : k === "closed" ? r.status === "closed" : r.status === "in_progress"),
+        [],
+    )
+    const scoped = rows.filter((r) => member === "all" || r.assignee_id === member)
+    const counts = useMemo(() => Object.fromEntries((["open", "mine", "in_progress", "closed"] as Tab[]).map((k) => [k, scoped.filter((r) => inTab(r, k)).length])) as Record<Tab, number>, [scoped, inTab])
+    const shown = scoped
+        .filter(
+            (r) =>
+                inTab(r, tab) &&
+                (cat === "all" || r.category === cat) &&
+                (age === "all" || tab === "closed" || ageOf(r).k === age) &&
+                (!q || `${r.number} ${r.name} ${r.phone} ${r.subject}`.includes(q.trim())),
+        )
+        // open work: oldest first so the longest-waiting customers get handled first; closed: newest first
+        .sort((a, b) => (tab === "closed" ? (b.closed_at || 0) - (a.closed_at || 0) : a.created_at - b.created_at))
+    const unassignedAges = AGES.map((a) => ({ ...a, n: rows.filter((r) => r.status === "open" && ageOf(r).k === a.k).length }))
+    void me
+
+    return (
+        <div className="space-y-6 font-arabic" dir="rtl">
+            <div>
+                <h1 className="text-3xl font-black">تذاكر الدعم</h1>
+                <p className="text-muted-foreground text-sm">اللي الآلي محلّهوش. استلم التذكرة وكلّم العميل في نفس الشات لحد ما تقفلها.</p>
+            </div>
+
+            {isAdmin && team.length > 0 && (
+                <div className="rounded-2xl border-2 bg-card overflow-x-auto">
+                    <table className="w-full text-sm text-right">
+                        <thead className="bg-muted/40 text-xs text-muted-foreground">
+                            <tr>
+                                <th className="p-3">فريق الدعم</th>
+                                <th className="p-3 text-center">معاه دلوقتي</th>
+                                <th className="p-3 text-center">قفل النهارده</th>
+                                <th className="p-3 text-center">امبارح</th>
+                                <th className="p-3 text-center">أول امبارح</th>
+                                <th className="p-3 text-center">إجمالي اللي قفله</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {team.map((m) => (
+                                <tr
+                                    key={m.uid}
+                                    onClick={() => {
+                                        setMember(member === m.uid ? "all" : m.uid)
+                                        setTab(m.active ? "in_progress" : "closed")
+                                    }}
+                                    className={`border-t cursor-pointer hover:bg-muted/30 ${member === m.uid ? "bg-primary/10" : ""}`}
+                                >
+                                    <td className="p-3 font-bold">
+                                        {m.name} {m.role === "admin" && <span className="text-[10px] text-muted-foreground">(أدمن)</span>}
+                                    </td>
+                                    <td className="p-3 text-center font-black text-amber-600">{m.active}</td>
+                                    <td className="p-3 text-center font-black text-emerald-600">{m.today}</td>
+                                    <td className="p-3 text-center">{m.yesterday}</td>
+                                    <td className="p-3 text-center">{m.before}</td>
+                                    <td className="p-3 text-center">{m.total}</td>
+                                </tr>
+                            ))}
+                        </tbody>
+                    </table>
+                    {member !== "all" && (
+                        <div className="border-t p-2 text-xs flex items-center justify-between">
+                            <span className="font-bold">بتعرض تذاكر {team.find((m) => m.uid === member)?.name} بس</span>
+                            <button onClick={() => setMember("all")} className="font-bold text-primary">
+                                اعرض الكل
+                            </button>
+                        </div>
+                    )}
+                </div>
+            )}
+
+            {isAdmin && (
+                <div className="rounded-2xl border-2 bg-card p-3 space-y-2">
+                    <div className="text-xs font-bold text-muted-foreground">التذاكر اللي محدش استلمها، بقالها قد إيه مستنية</div>
+                    <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
+                        {unassignedAges.map((a) => (
+                            <button
+                                key={a.k}
+                                onClick={() => {
+                                    setTab("open")
+                                    setMember("all")
+                                    setAge(age === a.k ? "all" : a.k)
+                                }}
+                                className={`rounded-xl px-4 py-3 text-right transition hover:brightness-110 ${a.tile} ${age === a.k ? "ring-2 ring-current" : ""}`}
+                            >
+                                <div className="text-[11px] font-bold opacity-90">{a.label}</div>
+                                <div className="text-3xl font-black">{a.n}</div>
+                            </button>
+                        ))}
+                    </div>
+                </div>
+            )}
+
+            <div className={`grid gap-3 ${TABS.length === 3 ? "grid-cols-3" : "grid-cols-2 md:grid-cols-4"}`}>
+                {TABS.map((t) => (
+                    <button key={t.k} onClick={() => setTab(t.k)} className={`rounded-2xl border-2 p-4 text-right transition ${tab === t.k ? "border-primary bg-primary/5 shadow" : "border-transparent bg-muted/40 hover:bg-muted"}`}>
+                        <div className="text-xs font-bold text-muted-foreground">{t.label}</div>
+                        <div className={`text-3xl font-black ${t.color}`}>{counts[t.k]}</div>
+                    </button>
+                ))}
+            </div>
+
+            <div className="flex flex-wrap gap-2">
+                <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="دوّر برقم التذكرة أو الاسم أو الموبايل" className="max-w-xs" />
+                <select value={cat} onChange={(e) => setCat(e.target.value)} className="border rounded-md px-3 text-sm bg-background">
+                    <option value="all">كل التصنيفات</option>
+                    {TICKET_CATEGORIES.map((c) => (
+                        <option key={c.id} value={c.id}>
+                            {c.icon} {c.label}
+                        </option>
+                    ))}
+                </select>
+            </div>
+
+            {loading ? (
+                <div className="flex justify-center p-16">
+                    <Loader2 className="h-8 w-8 animate-spin text-primary" />
+                </div>
+            ) : shown.length === 0 ? (
+                <div className="text-center text-muted-foreground p-16 border-2 border-dashed rounded-2xl">مفيش تذاكر هنا</div>
+            ) : (
+                <div className="grid md:grid-cols-2 xl:grid-cols-3 gap-4">
+                    {shown.map((r) => {
+                        const waiting = r.status !== "closed" && (r.last_customer_at || 0) > (r.last_agent_at || 0)
+                        const a = r.status === "closed" ? null : ageOf(r)
+                        return (
+                            <Link key={r.id} href={`/admin/tickets/${r.id}`} className={`rounded-2xl border bg-card p-4 space-y-2.5 hover:shadow-lg hover:border-primary/50 transition block ${a ? `border-s-4 ${a.strip}` : ""}`}>
+                                {a && <div className={`inline-block text-[11px] font-bold rounded-full px-2.5 py-0.5 ${a.badge}`}>⏱ بقالها {waited(r.created_at)}</div>}
+                                <div className="flex items-center justify-between gap-2">
+                                    <span className="font-black text-lg">#{r.number}</span>
+                                    {waiting && (
+                                        <span className="text-[11px] font-bold text-red-600 flex items-center gap-1">
+                                            <MessageCircleWarning className="h-3.5 w-3.5" /> العميل مستني رد
+                                        </span>
+                                    )}
+                                    {r.status === "closed" && (
+                                        <span className={`text-[11px] font-bold rounded-full px-2 py-0.5 ${r.outcome === "unsolved" ? "bg-zinc-200 text-zinc-700" : "bg-emerald-100 text-emerald-800"}`}>
+                                            {r.outcome === "unsolved" ? "متحلتش" : "اتحلت"}
+                                        </span>
+                                    )}
+                                </div>
+                                <div className="text-xs font-bold text-muted-foreground">{categoryLabel(r.category)}</div>
+                                <p className="text-sm line-clamp-2 min-h-[2.5rem]">{r.subject || "—"}</p>
+                                <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
+                                    <span className="flex items-center gap-1"><User className="h-3 w-3" />{r.name}</span>
+                                    <span className="flex items-center gap-1" dir="ltr"><Phone className="h-3 w-3" />{r.phone}</span>
+                                    <span className="flex items-center gap-1"><Clock className="h-3 w-3" />{ago(r.created_at)}</span>
+                                </div>
+                                {r.status !== "open" && (
+                                    <div className="text-xs border-t pt-2 font-bold text-muted-foreground">
+                                        {r.status === "closed" ? `قفلها ${r.closed_by_name}` : `مع ${r.assignee_name}`}
+                                    </div>
+                                )}
+                            </Link>
+                        )
+                    })}
+                </div>
+            )}
+        </div>
+    )
+}
