@@ -329,9 +329,9 @@ export function TicketView({ id, side }: { id: string; side: "platform" | "instr
                 <div className="space-y-3">
                     <div className="rounded-2xl border bg-card p-4 space-y-3 text-sm">
                         <div>
-                            <div className="text-[11px] text-muted-foreground font-bold">الطالب</div>
+                            <div className="text-[11px] text-muted-foreground font-bold">{t.user_role === "instructor" ? "المدرس" : "الطالب"}</div>
                             <div className="font-black">{t.name}</div>
-                            <div className="text-xs text-muted-foreground">{t.user_role === "guest" ? "زائر (مش مسجل)" : "عنده حساب على المنصة"}</div>
+                            <div className="text-xs text-muted-foreground">{t.user_role === "guest" ? "زائر (مش مسجل)" : t.user_role === "instructor" ? "🧑‍🏫 مدرس على المنصة" : "طالب عنده حساب على المنصة"}</div>
                         </div>
                         <a href={`https://wa.me/2${t.phone}`} target="_blank" rel="noopener noreferrer" className="flex items-center gap-2 font-bold text-emerald-600" dir="ltr">
                             <Phone className="h-4 w-4" /> {t.phone}

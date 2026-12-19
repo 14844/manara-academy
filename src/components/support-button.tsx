@@ -12,7 +12,9 @@ import {
 } from "@/components/ui/popover"
 import { auth } from "@/lib/firebase/config"
 import { onAuthStateChanged } from "firebase/auth"
-import { TICKET_CATEGORIES, categoryLabel, normalizePhone, parseIntake, type Intake } from "@/lib/ticket-categories"
+import { db } from "@/lib/firebase/config"
+import { doc, getDoc } from "firebase/firestore"
+import { categoriesFor, categoryLabel, normalizePhone, parseIntake, type Intake } from "@/lib/ticket-categories"
 
 type Role = "user" | "assistant" | "agent" | "system"
 interface ChatMessage {
@@ -26,6 +28,13 @@ interface ChatMessage {
 type ChatState = "bot" | "ticket" | "closed"
 type ServerChat = { state: ChatState; intake: Intake | null; ticket_number: number | null; agent_name: string | null; messages: { role: Role; text: string; at: number; by_name: string | null; by_team?: string | null }[] }
 
+const TEACHER_SUGGESTIONS = [
+    "إزاي أعمل كورس جديد؟ 🧑‍🏫",
+    "إزاي أرفع الفيديوهات؟ ⬆️",
+    "نسبة المنصة وسحب الأرباح 💰",
+    "الفرق بين الباقات 👑",
+    "إزاي أعمل امتحان؟ 📝",
+]
 const QUICK_SUGGESTIONS = [
     "طرق شحن المحفظة والدفع 💳",
     "المختبرات الافتراضية 🧪",
@@ -237,13 +246,20 @@ export function SupportButton() {
 
     // Which account is using this browser. A switch (logout, login, another account) wipes the view and loads that account's own chat.
     const [owner, setOwner] = useState<string | null>(null)
+    const [role, setRole] = useState<string | null>(null)
+    const isTeacher = role === "instructor"
     useEffect(() => {
         try {
             // the old shared keys (before chats were split per account) could leak a chat to the next account
             localStorage.removeItem(SID_KEY)
             localStorage.removeItem(INTAKE_KEY)
         } catch {}
-        return onAuthStateChanged(auth, (u) => setOwner(u?.uid || "guest"))
+        return onAuthStateChanged(auth, async (u) => {
+            let r: string | null = null
+            if (u) r = await getDoc(doc(db, "profiles", u.uid)).then((s) => (s.exists() ? (s.data().role as string) : null)).catch(() => null)
+            setRole(r)
+            setOwner(u?.uid || "guest")
+        })
     }, [])
 
     // Restore the conversation after a refresh / reopening the site / switching account
@@ -491,7 +507,7 @@ export function SupportButton() {
                             <Input value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} placeholder="رقم موبايلك (01xxxxxxxxx)" inputMode="tel" dir="ltr" className="h-11 text-right" />
                             <div className="text-xs font-bold text-muted-foreground">نوع المشكلة</div>
                             <div className="grid grid-cols-2 gap-2">
-                                {TICKET_CATEGORIES.map((c) => (
+                                {categoriesFor(role).map((c) => (
                                     <button
                                         key={c.id}
                                         type="button"
@@ -582,7 +598,7 @@ export function SupportButton() {
 
                                     {!inTicket && (
                                         <div className="px-3 py-2 border-t bg-muted/20 flex gap-2 overflow-x-auto whitespace-nowrap no-scrollbar scroll-smooth">
-                                            {QUICK_SUGGESTIONS.map((q, idx) => (
+                                            {(isTeacher ? TEACHER_SUGGESTIONS : QUICK_SUGGESTIONS).map((q, idx) => (
                                                 <button
                                                     key={idx}
                                                     onClick={() => handleSendMessage(q)}

@@ -168,7 +168,7 @@ export async function POST(request: Request) {
         const user = await getServerAuth(request).catch(() => null)
         const userName = user?.profile?.full_name || user?.email || "زائر للمنصة"
 
-        const intake = parseIntake(body?.intake)
+        const intake = parseIntake(body?.intake, user?.role || null)
         const memKey = sessionId ? chatKey(user?.uid, sessionId) : null
 
         // Escalated / finished chats: the bot's role is over.

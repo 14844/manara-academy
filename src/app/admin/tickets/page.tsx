@@ -5,7 +5,7 @@ import Link from "next/link"
 import { Loader2, Phone, User, Clock, MessageCircleWarning } from "lucide-react"
 import { toast } from "sonner"
 import { Input } from "@/components/ui/input"
-import { TICKET_CATEGORIES, categoryLabel, type TicketStatus } from "@/lib/ticket-categories"
+import { INSTRUCTOR_TICKET_CATEGORIES, STUDENT_TICKET_CATEGORIES, categoryLabel, type TicketStatus } from "@/lib/ticket-categories"
 
 type Row = {
     id: string
@@ -24,6 +24,7 @@ type Row = {
     last_customer_at: number | null
     last_agent_at: number | null
     owner?: "platform" | "instructor"
+    user_role?: string | null
     instructor_name?: string | null
     course_title?: string | null
     transferred_by_name?: string | null
@@ -131,7 +132,7 @@ export default function TicketsPage() {
         .filter(
             (r) =>
                 inTab(r, tab) &&
-                (cat === "all" || r.category === cat) &&
+                (cat === "all" || (cat === "from_teachers" ? r.user_role === "instructor" : cat === "from_students" ? r.user_role !== "instructor" : r.category === cat)) &&
                 (age === "all" || tab === "closed" || ageOf(r).k === age) &&
                 (!q || `${r.number} ${r.name} ${r.phone} ${r.subject}`.includes(q.trim())),
         )
@@ -264,11 +265,22 @@ export default function TicketsPage() {
                 <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="دوّر برقم التذكرة أو الاسم أو الموبايل" className="max-w-xs" />
                 <select value={cat} onChange={(e) => setCat(e.target.value)} className="border rounded-md px-3 text-sm bg-background">
                     <option value="all">كل التصنيفات</option>
-                    {TICKET_CATEGORIES.map((c) => (
-                        <option key={c.id} value={c.id}>
-                            {c.icon} {c.label}
-                        </option>
-                    ))}
+                    <option value="from_students">كل مشاكل الطلاب</option>
+                    <option value="from_teachers">كل مشاكل المدرسين</option>
+                    <optgroup label="مشاكل الطلاب">
+                        {STUDENT_TICKET_CATEGORIES.map((c) => (
+                            <option key={c.id} value={c.id}>
+                                {c.icon} {c.label}
+                            </option>
+                        ))}
+                    </optgroup>
+                    <optgroup label="مشاكل المدرسين">
+                        {INSTRUCTOR_TICKET_CATEGORIES.map((c) => (
+                            <option key={c.id} value={c.id}>
+                                {c.icon} {c.label}
+                            </option>
+                        ))}
+                    </optgroup>
                 </select>
             </div>
 
@@ -304,7 +316,10 @@ export default function TicketsPage() {
                                         </span>
                                     )}
                                 </div>
-                                <div className="text-xs font-bold text-muted-foreground">{categoryLabel(r.category)}</div>
+                                <div className="text-xs font-bold text-muted-foreground flex items-center gap-1.5">
+                                    {r.user_role === "instructor" && <span className="rounded-full bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 px-2 py-0.5 text-[10px] font-black">🧑‍🏫 مدرس</span>}
+                                    {categoryLabel(r.category)}
+                                </div>
                                 <p className="text-sm line-clamp-2 min-h-[2.5rem]">{r.subject || "—"}</p>
                                 <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
                                     <span className="flex items-center gap-1"><User className="h-3 w-3" />{r.name}</span>

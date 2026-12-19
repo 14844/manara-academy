@@ -1,5 +1,7 @@
 /** Shared by the chat widget (client) and the ticket APIs (server). No server imports here. */
-export const TICKET_CATEGORIES = [
+
+/** What a student (or a visitor) can complain about. */
+export const STUDENT_TICKET_CATEGORIES = [
     { id: "payment", label: "الدفع وشحن المحفظة", icon: "💳" },
     { id: "enrollment", label: "الاشتراك في كورس", icon: "📚" },
     { id: "video", label: "الفيديوهات والمحاضرات", icon: "🎬" },
@@ -9,6 +11,26 @@ export const TICKET_CATEGORIES = [
     { id: "refund", label: "استرداد فلوس", icon: "🔄" },
     { id: "other", label: "حاجة تانية", icon: "💬" },
 ] as const
+
+/** A teacher's problems are different: their course, uploads, students, money, plan. */
+export const INSTRUCTOR_TICKET_CATEGORIES = [
+    { id: "t_course", label: "إنشاء الكورس ومراجعته ونشره", icon: "🧑‍🏫" },
+    { id: "t_upload", label: "رفع الفيديوهات والملفات", icon: "⬆️" },
+    { id: "t_exams", label: "الامتحانات والتصحيح", icon: "📝" },
+    { id: "t_students", label: "الطلاب والاشتراكات", icon: "👥" },
+    { id: "t_earnings", label: "الأرباح والسحب", icon: "💰" },
+    { id: "t_plan", label: "الباقة والاشتراك", icon: "👑" },
+    { id: "t_reports", label: "التقارير والإحصائيات", icon: "📊" },
+    { id: "t_account", label: "الحساب والتفعيل", icon: "👤" },
+    { id: "t_bug", label: "عطل أو حاجة مش شغالة", icon: "🛠️" },
+    { id: "t_other", label: "حاجة تانية", icon: "💬" },
+] as const
+
+/** Every category (labels, validation, admin filters). */
+export const TICKET_CATEGORIES = [...STUDENT_TICKET_CATEGORIES, ...INSTRUCTOR_TICKET_CATEGORIES] as const
+
+export const categoriesFor = (role?: string | null) => (role === "instructor" ? INSTRUCTOR_TICKET_CATEGORIES : STUDENT_TICKET_CATEGORIES)
+export const isInstructorCategory = (id?: string | null) => !!id && id.startsWith("t_")
 
 export type TicketCategory = (typeof TICKET_CATEGORIES)[number]["id"]
 export type TicketStatus = "open" | "in_progress" | "closed"
@@ -35,11 +57,12 @@ export function normalizePhone(raw: string): string | null {
     return /^01[0125]\d{8}$/.test(d) ? d : null
 }
 
-export function parseIntake(x: any): Intake | null {
+/** role given (server): the category must belong to that role's list (a teacher can't pick student categories and vice versa). */
+export function parseIntake(x: any, role?: string | null): Intake | null {
     if (!x || typeof x !== "object") return null
     const name = String(x.name || "").replace(/[<>]/g, "").trim().slice(0, 80)
     const phone = normalizePhone(String(x.phone || ""))
     const category = String(x.category || "")
-    if (name.length < 2 || !phone || !TICKET_CATEGORIES.some((c) => c.id === category)) return null
+    if (name.length < 2 || !phone || !(role !== undefined ? categoriesFor(role) : TICKET_CATEGORIES).some((c) => c.id === category)) return null
     return { name, phone, category: category as TicketCategory }
 }

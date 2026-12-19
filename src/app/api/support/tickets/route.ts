@@ -13,9 +13,9 @@ export async function POST(request: Request) {
     try {
         const body = await request.json().catch(() => ({}));
         const sid = typeof body?.session_id === "string" && /^[A-Za-z0-9_-]{8,64}$/.test(body.session_id) ? body.session_id : null;
-        const intake = parseIntake(body?.intake);
-        if (!sid || !intake) return NextResponse.json({ error: "اكتب اسمك ورقمك ونوع المشكلة الأول" }, { status: 400 });
         const user = await getServerAuth(request).catch(() => null);
+        const intake = parseIntake(body?.intake, user?.role || null);
+        if (!sid || !intake) return NextResponse.json({ error: "اكتب اسمك ورقمك ونوع المشكلة الأول" }, { status: 400 });
         const key = chatKey(user?.uid, sid);
         const chat = (await chats().doc(key).get()).data();
         if (!(chat?.messages || []).some((m: any) => m.role === "user")) return NextResponse.json({ error: "اكتب شكوتك في الشات الأول" }, { status: 400 });
