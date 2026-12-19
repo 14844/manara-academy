@@ -1,13 +1,18 @@
-import { randomBytes } from "crypto";
 import { adminDb } from "@/lib/firebase/admin";
 import { logServerActivity } from "@/lib/server-activity-logger";
 import { categoryLabel, type Intake, type TicketStatus } from "@/lib/ticket-categories";
 
 /**
- * Support tickets (server only; Firestore rules deny clients).
- *  support_chats/{chatKey}          chat transcript + intake of one chat session
- *  support_tickets/{id}             the ticket (number, status, assignee, closing info)
- *  support_tickets/{id}/events/*    full timeline: created, chat messages, assign, notes, close, notified
+ * Support chat + tickets (server only; Firestore rules deny clients).
+ *
+ * One chat = one problem:
+ *   state "bot"     → the AI answers
+ *   state "ticket"  → escalated; the AI is silent, the support member who took it talks to the customer here
+ *   state "closed"  → finished (solved or not); the customer must start a new chat (new intake form)
+ *
+ *  support_chats/{chatKey}         the conversation (source of truth for customer and support)
+ *  support_tickets/{id}            ticket: number, status, owner (one person only), closing info
+ *  support_tickets/{id}/events/*   audit trail: created, taken, internal notes, closed
  * All dates are written by the server.
  */
 
@@ -18,34 +23,55 @@ export function chatKey(uid: string | null | undefined, sessionId: string) {
     return uid ? `u_${uid}_${sessionId}` : `g_${sessionId}`;
 }
 
-export type ChatMsg = { role: "user" | "assistant"; text: string; at: number };
+export type ChatRole = "user" | "assistant" | "agent" | "system";
+export type ChatMsg = { role: ChatRole; text: string; at: number; by_name?: string };
+export type ChatState = "bot" | "ticket" | "closed";
+
+const MAX_MSGS = 300;
 
 export async function addEvent(ticketId: string, ev: { type: string; text?: string; by?: string; by_name?: string; meta?: Record<string, any> }) {
     const now = Date.now();
     await tickets().doc(ticketId).collection("events").add({ ...ev, at: now, at_iso: new Date(now).toISOString() });
 }
 
-/** Append chat lines to the transcript; if this chat already has a live ticket, mirror them into its timeline. */
-export async function recordChat(key: string, intake: Intake | null, userId: string | null, lines: ChatMsg[]) {
+/** Append lines to a chat (transaction so customer and support writes never overwrite each other). */
+export async function appendChat(key: string, lines: Omit<ChatMsg, "at">[], extra: Record<string, any> = {}) {
     const ref = chats().doc(key);
-    const snap = await ref.get();
-    const data = snap.data() || {};
-    const prev: ChatMsg[] = Array.isArray(data.messages) ? data.messages : [];
-    const messages = [...prev, ...lines].slice(-120);
-    await ref.set(
-        {
-            messages,
-            ...(intake ? { intake } : {}),
-            user_id: userId || data.user_id || null,
-            updated_at: Date.now(),
-            created_at: data.created_at || Date.now(),
-        },
-        { merge: true },
-    );
-    if (data.ticket_id && data.ticket_status !== "closed") {
-        for (const l of lines) await addEvent(data.ticket_id, { type: l.role === "user" ? "chat_user" : "chat_bot", text: l.text, by_name: l.role === "user" ? intake?.name || data.intake?.name : "الآلي" });
-    }
-    return { ...data, messages };
+    return adminDb.runTransaction(async (t) => {
+        const data = (await t.get(ref)).data() || {};
+        const now = Date.now();
+        const prev: ChatMsg[] = Array.isArray(data.messages) ? data.messages : [];
+        const messages = [...prev, ...lines.map((l, i) => ({ ...l, at: now + i }))].slice(-MAX_MSGS);
+        t.set(ref, { messages, updated_at: now, created_at: data.created_at || now, state: data.state || "bot", ...extra }, { merge: true });
+        return { ...data, ...extra, messages };
+    });
+}
+
+/** What the customer's widget is allowed to see. */
+export function publicChat(d: any) {
+    return {
+        state: (d?.state || "bot") as ChatState,
+        intake: d?.intake || null,
+        ticket_number: d?.ticket_number || null,
+        agent_name: d?.agent_name || null,
+        messages: (Array.isArray(d?.messages) ? d.messages : []).map((m: ChatMsg) => ({ role: m.role, text: m.text, at: m.at, by_name: m.by_name || null })),
+    };
+}
+
+/**
+ * Visibility: the platform owner (admin) sees everything. A support member sees only
+ * tickets nobody took yet and their own tickets (never a colleague's).
+ */
+export function canSeeTicket(t: { status?: string; assignee_id?: string | null }, user: { uid: string; role: string }) {
+    if (user.role === "admin") return true;
+    if (t.assignee_id) return t.assignee_id === user.uid;
+    return t.status === "open";
+}
+
+/** People a ticket can be assigned to (support team + admins). */
+export async function supportTeam(): Promise<{ uid: string; name: string; role: string }[]> {
+    const snap = await adminDb.collection("profiles").where("role", "in", ["support_team", "admin"]).get();
+    return snap.docs.map((d) => ({ uid: d.id, name: d.data().full_name || d.data().email || d.id, role: d.data().role }));
 }
 
 async function nextNumber() {
@@ -58,19 +84,17 @@ async function nextNumber() {
     });
 }
 
-/** Create (or reuse) the ticket of a chat session. */
-export async function createTicket(key: string, opts: { intake: Intake; userId: string | null; userRole?: string; reason: "ai" | "user" | "fallback"; request?: Request }) {
+/** Escalate a chat to the support team (once per chat). */
+export async function createTicket(key: string, opts: { intake: Intake; userId: string | null; userRole?: string; reason: "ai" | "user"; request?: Request }) {
     const chatRef = chats().doc(key);
     const chat = (await chatRef.get()).data() || {};
-    if (chat.ticket_id && chat.ticket_status !== "closed") {
-        const t = await tickets().doc(chat.ticket_id).get();
-        if (t.exists && t.data()?.status !== "closed") return { id: t.id, number: t.data()!.number, token: t.data()!.access_token, existed: true };
-    }
+    if (chat.state === "ticket" && chat.ticket_id) return { id: chat.ticket_id as string, number: chat.ticket_number as number, existed: true };
+    if (chat.state === "closed") throw new Error("CHAT_CLOSED");
+
     const messages: ChatMsg[] = Array.isArray(chat.messages) ? chat.messages : [];
     const firstUser = messages.find((m) => m.role === "user")?.text || "";
     const lastUser = [...messages].reverse().find((m) => m.role === "user")?.text || "";
     const number = await nextNumber();
-    const token = randomBytes(18).toString("hex");
     const now = Date.now();
     const ref = tickets().doc();
     await ref.set({
@@ -82,23 +106,23 @@ export async function createTicket(key: string, opts: { intake: Intake; userId: 
         user_id: opts.userId,
         user_role: opts.userRole || (opts.userId ? "student" : "guest"),
         subject: (lastUser || firstUser).slice(0, 200),
-        first_message: firstUser.slice(0, 500),
-        transcript: messages.slice(-60),
         chat_key: key,
         reason: opts.reason,
-        access_token: token,
-        user_notified: false,
         assignee_id: null,
         assignee_name: null,
+        last_customer_at: now,
         created_at: now,
         updated_at: now,
     });
-    await chatRef.set({ ticket_id: ref.id, ticket_status: "open" }, { merge: true });
+    await appendChat(
+        key,
+        [{ role: "system", text: `📌 شكوتك اتحولت لفريق دعم المنصة برقم #${number}. حد من الفريق هيرد عليك هنا في نفس المحادثة، وممكن يكلمك على ${opts.intake.phone}.` }],
+        { state: "ticket", ticket_id: ref.id, ticket_number: number, intake: opts.intake },
+    );
     await addEvent(ref.id, {
         type: "created",
         text: opts.reason === "user" ? "العميل طلب تحويل الشكوى لفريق الدعم" : "الآلي محلّش المشكلة فحوّلها لفريق الدعم",
         by_name: opts.intake.name,
-        meta: { category: opts.intake.category, phone: opts.intake.phone },
     });
     await logServerActivity(
         {
@@ -114,9 +138,5 @@ export async function createTicket(key: string, opts: { intake: Intake; userId: 
         },
         opts.request,
     );
-    return { id: ref.id, number, token, existed: false };
-}
-
-export function closedMessage(number: number, resolution?: string) {
-    return `✅ شكوتك رقم #${number} اتحلت${resolution ? `: ${resolution}` : "."}\n\nهل أقدر أساعدك بحاجة تانية؟`;
+    return { id: ref.id, number, existed: false };
 }

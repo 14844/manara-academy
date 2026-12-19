@@ -1,7 +1,7 @@
 "use client"
 
-import { MessageCircle, Phone, X, Bot, Send, Sparkles, User, ArrowRight, Loader2 } from "lucide-react"
-import { useEffect, useState, useRef, type ReactNode } from "react"
+import { MessageCircle, Phone, X, Bot, Send, Sparkles, User, ArrowRight, Loader2, Headset, RotateCcw } from "lucide-react"
+import { useCallback, useEffect, useState, useRef, type ReactNode } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { useSupportSettings } from "@/hooks/use-support-settings"
@@ -12,12 +12,16 @@ import {
 } from "@/components/ui/popover"
 import { TICKET_CATEGORIES, categoryLabel, normalizePhone, parseIntake, type Intake } from "@/lib/ticket-categories"
 
+type Role = "user" | "assistant" | "agent" | "system"
 interface ChatMessage {
     id: string
-    role: "user" | "assistant"
+    role: Role
     text: string
     time: string
+    by_name?: string | null
 }
+type ChatState = "bot" | "ticket" | "closed"
+type ServerChat = { state: ChatState; intake: Intake | null; ticket_number: number | null; agent_name: string | null; messages: { role: Role; text: string; at: number; by_name: string | null }[] }
 
 const QUICK_SUGGESTIONS = [
     "طرق شحن المحفظة والدفع 💳",
@@ -27,38 +31,39 @@ const QUICK_SUGGESTIONS = [
     "تقارير أولياء الأمور 📊"
 ]
 
-/** One chat session per browser tab (n8n memory key). Server prefixes it with the user id when logged in. */
-function getChatSessionId(): string {
-    const KEY = "manara_chat_session_id"
+/**
+ * One chat = one problem. The session id lives in localStorage so the conversation survives refreshes and
+ * reopening the site; the server keeps the messages (and prefixes the id with the user id when logged in).
+ */
+const SID_KEY = "manara_chat_sid"
+const INTAKE_KEY = "manara_chat_intake"
+const newSid = () => (crypto.randomUUID?.() || Math.random().toString(36).slice(2) + Date.now().toString(36)).replace(/-/g, "")
+function getSid(): string {
     try {
-        let id = sessionStorage.getItem(KEY)
+        let id = localStorage.getItem(SID_KEY)
         if (!id || !/^[A-Za-z0-9_-]{8,64}$/.test(id)) {
-            id = crypto.randomUUID().replace(/-/g, "")
-            sessionStorage.setItem(KEY, id)
+            id = newSid()
+            localStorage.setItem(SID_KEY, id)
         }
         return id
     } catch {
-        return Math.random().toString(36).slice(2) + Date.now().toString(36)
+        return newSid()
     }
 }
 
-const INTAKE_KEY = "manara_chat_intake"
-const TICKETS_KEY = "manara_support_tickets"
-type StoredTicket = { id: string; token: string; number: number }
-
-function readJSON<T>(key: string, fallback: T): T {
-    try {
-        const v = localStorage.getItem(key)
-        return v ? (JSON.parse(v) as T) : fallback
-    } catch {
-        return fallback
-    }
+const fmtTime = (ms?: number) => new Date(ms || Date.now()).toLocaleTimeString("ar-EG", { hour: "2-digit", minute: "2-digit" })
+const WELCOME: ChatMessage = {
+    id: "welcome",
+    role: "assistant",
+    text: "أهلاً بك في أكاديمية المنارة! 🌟 أنا آلي المنصة الذكي، جاهز للإجابة الفورية على كافة استفساراتك حول الكورسات، شحن المحفظة، والمختبرات الافتراضية.",
+    time: "",
 }
-function storeTicket(t: StoredTicket) {
-    const list = readJSON<StoredTicket[]>(TICKETS_KEY, []).filter((x) => x.id !== t.id)
-    localStorage.setItem(TICKETS_KEY, JSON.stringify([...list, t].slice(-10)))
-}
-const nowTime = () => new Date().toLocaleTimeString("ar-EG", { hour: "2-digit", minute: "2-digit" })
+const greeting = (i: Intake): ChatMessage => ({
+    id: "greeting",
+    role: "assistant",
+    text: `أهلاً ${i.name.split(" ")[0]} 👋\nنوع المشكلة: **${categoryLabel(i.category)}**\n\nاحكيلي شكوتك بالتفصيل وأنا هحاول أحلها، ولو معرفتش هحوّلها لفريق دعم المنصة.`,
+    time: "",
+})
 
 /** Only http(s) links are ever rendered as anchors. */
 function safeHref(url: string): string | null {
@@ -150,14 +155,7 @@ export function SupportButton() {
     const [activeTab, setActiveTab] = useState<"menu" | "ai-chat">("menu")
     const { settings: contacts } = useSupportSettings()
 
-    const [messages, setMessages] = useState<ChatMessage[]>([
-        {
-            id: "welcome",
-            role: "assistant",
-            text: "أهلاً بك في أكاديمية المنارة! 🌟 أنا آلي المنصة الذكي، جاهز للإجابة الفورية على كافة استفساراتك حول الكورسات، شحن المحفظة، والمختبرات الافتراضية.",
-            time: "الآن"
-        }
-    ])
+    const [messages, setMessages] = useState<ChatMessage[]>([WELCOME])
     const [inputValue, setInputValue] = useState("")
     const [isTyping, setIsTyping] = useState(false)
     const chatEndRef = useRef<HTMLDivElement>(null)
@@ -165,50 +163,72 @@ export function SupportButton() {
     const [form, setForm] = useState({ name: "", phone: "", category: "" })
     const [formError, setFormError] = useState("")
     const [escalating, setEscalating] = useState(false)
+    const [chatState, setChatState] = useState<ChatState>("bot")
     const [ticketNo, setTicketNo] = useState<number | null>(null)
+    const [agentName, setAgentName] = useState<string | null>(null)
+    const [unread, setUnread] = useState(false)
+    const lastCount = useRef(0)
+    const openRef = useRef(false)
+    openRef.current = isOpen && activeTab === "ai-chat"
 
-    useEffect(() => {
-        const saved = parseIntake(readJSON<any>(INTAKE_KEY, null))
-        if (saved) {
-            setIntake(saved)
-            setForm({ name: saved.name, phone: saved.phone, category: saved.category })
+    /** The server is the source of truth: rebuild the view from it. */
+    const applyChat = useCallback((c: ServerChat | null) => {
+        if (!c) return
+        const i = c.intake ? parseIntake(c.intake) : null
+        if (i) {
+            setIntake(i)
+            setForm((f) => ({ ...f, name: i.name, phone: i.phone, category: i.category }))
         }
+        setChatState(c.state)
+        setTicketNo(c.ticket_number)
+        setAgentName(c.agent_name)
+        const list: ChatMessage[] = c.messages.map((m, k) => ({ id: `s${k}_${m.at}`, role: m.role, text: m.text, time: fmtTime(m.at), by_name: m.by_name }))
+        if (list.length > lastCount.current && lastCount.current > 0 && !openRef.current && list.slice(lastCount.current).some((m) => m.role === "agent" || m.role === "system")) setUnread(true)
+        lastCount.current = list.length
+        setMessages([WELCOME, ...(i ? [greeting(i)] : []), ...list])
     }, [])
 
-    const addBot = (text: string) => setMessages((prev) => [...prev, { id: String(Date.now() + Math.random()), role: "assistant", text, time: nowTime() }])
-
-    // Tell the visitor when the support team closed one of their tickets.
-    const checkTickets = async () => {
-        const stored = readJSON<StoredTicket[]>(TICKETS_KEY, [])
+    const sync = useCallback(async () => {
         try {
-            const res = await fetch("/api/support/tickets/status", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ tickets: stored.map(({ id, token }) => ({ id, token })) }),
-            })
-            const data = await res.json()
-            const closed = new Set<string>()
-            for (const t of data.tickets || []) {
-                if (t.notify && t.message) {
-                    addBot(t.message)
-                    setActiveTab("ai-chat")
-                    setIsOpen(true)
-                }
-                if (t.status === "closed") closed.add(t.id)
-            }
-            if (closed.size) localStorage.setItem(TICKETS_KEY, JSON.stringify(stored.filter((s) => !closed.has(s.id))))
+            const res = await fetch("/api/support/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ session_id: getSid() }) })
+            if (!res.ok) return
+            const d = await res.json()
+            if (d.chat) applyChat(d.chat)
         } catch {}
-    }
+    }, [applyChat])
+
+    // Restore the conversation after a refresh / reopening the site
     useEffect(() => {
-        checkTickets()
-        const i = setInterval(checkTickets, 120_000)
+        try {
+            const saved = JSON.parse(localStorage.getItem(INTAKE_KEY) || "null")
+            if (saved?.sid === getSid()) {
+                const i = parseIntake(saved.intake)
+                if (i) {
+                    setIntake(i)
+                    setForm({ name: i.name, phone: i.phone, category: i.category })
+                    setMessages([WELCOME, greeting(i)])
+                }
+            } else if (saved?.intake) {
+                // previous chat finished: keep name/phone, ask for the problem type again
+                setForm({ name: saved.intake.name || "", phone: saved.intake.phone || "", category: "" })
+            }
+        } catch {}
+        sync()
+    }, [sync])
+
+    // While the support team has the ticket, pick up their replies
+    useEffect(() => {
+        if (chatState !== "ticket") return
+        const i = setInterval(sync, isOpen ? 5000 : 30000)
         return () => clearInterval(i)
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [])
+    }, [chatState, isOpen, sync])
+
     useEffect(() => {
-        if (isOpen) checkTickets()
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [isOpen])
+        if (isOpen && activeTab === "ai-chat") {
+            setUnread(false)
+            sync()
+        }
+    }, [isOpen, activeTab, sync])
 
     const saveIntake = () => {
         const parsed = parseIntake(form)
@@ -218,8 +238,20 @@ export function SupportButton() {
         }
         setFormError("")
         setIntake(parsed)
-        localStorage.setItem(INTAKE_KEY, JSON.stringify(parsed))
-        addBot(`أهلاً ${parsed.name.split(" ")[0]} 👋\nنوع المشكلة: **${categoryLabel(parsed.category)}**\n\nاحكيلي شكوتك بالتفصيل وأنا هحاول أحلها، ولو معرفتش هحوّلها لفريق دعم المنصة.`)
+        localStorage.setItem(INTAKE_KEY, JSON.stringify({ sid: getSid(), intake: parsed }))
+        setMessages([WELCOME, greeting(parsed)])
+    }
+
+    /** Previous problem is over → fresh chat, fresh form (name/phone prefilled). */
+    const startNewChat = () => {
+        localStorage.setItem(SID_KEY, newSid())
+        setIntake(null)
+        setForm((f) => ({ ...f, category: "" }))
+        setChatState("bot")
+        setTicketNo(null)
+        setAgentName(null)
+        lastCount.current = 0
+        setMessages([WELCOME])
     }
 
     const escalate = async () => {
@@ -229,19 +261,13 @@ export function SupportButton() {
             const res = await fetch("/api/support/tickets", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ session_id: getChatSessionId(), intake }),
+                body: JSON.stringify({ session_id: getSid(), intake }),
             })
             const data = await res.json()
             if (!res.ok) throw new Error(data.error)
-            storeTicket({ id: data.id, token: data.token, number: data.number })
-            setTicketNo(data.number)
-            addBot(
-                data.existed
-                    ? `📌 شكوتك متسجلة بالفعل عند فريق دعم المنصة برقم #${data.number}، وهيتواصلوا معاك على ${intake.phone}.`
-                    : `📌 تمام، حوّلت شكوتك لفريق دعم المنصة برقم #${data.number}. هيتواصلوا معاك على ${intake.phone} في أقرب وقت، ولما تتحل هبلغك هنا.`,
-            )
+            applyChat(data.chat)
         } catch (e: any) {
-            addBot(e?.message || "معرفتش أسجل الشكوى دلوقتي، جرّب تاني أو كلّمنا واتساب.")
+            setMessages((p) => [...p, { id: String(Date.now()), role: "system", text: e?.message || "معرفتش أسجل الشكوى دلوقتي، جرّب تاني أو كلّمنا واتساب.", time: fmtTime() }])
         } finally {
             setEscalating(false)
         }
@@ -258,53 +284,30 @@ export function SupportButton() {
 
     const handleSendMessage = async (textToSend?: string) => {
         const query = (textToSend || inputValue).trim()
-        if (!query || isTyping) return
+        if (!query || isTyping || chatState === "closed") return
 
-        const userMsg: ChatMessage = {
-            id: String(Date.now()),
-            role: "user",
-            text: query,
-            time: new Date().toLocaleTimeString("ar-EG", { hour: "2-digit", minute: "2-digit" })
-        }
-
-        setMessages(prev => [...prev, userMsg])
+        setMessages((prev) => [...prev, { id: String(Date.now()), role: "user", text: query, time: fmtTime() }])
         setInputValue("")
-        setIsTyping(true)
+        setIsTyping(chatState === "bot")
 
         try {
             const res = await fetch("/api/ai/support", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ message: query, session_id: getChatSessionId(), intake })
+                body: JSON.stringify({ message: query, session_id: getSid(), intake }),
             })
-
             const data = await res.json()
-            if (data.ticket?.id && data.ticket?.token) {
-                storeTicket({ id: data.ticket.id, token: data.ticket.token, number: data.ticket.number })
-                setTicketNo(data.ticket.number)
-            }
-            const replyMsg: ChatMessage = {
-                id: String(Date.now() + 1),
-                role: "assistant",
-                text: data.reply || "عذراً، حدث خطأ بسيط. تفضل بمراسلتنا عبر واتساب للمساعدة الفورية.",
-                time: new Date().toLocaleTimeString("ar-EG", { hour: "2-digit", minute: "2-digit" })
-            }
-            setMessages(prev => [...prev, replyMsg])
-        } catch (error) {
-            console.error("AI error:", error)
-            setMessages(prev => [
-                ...prev,
-                {
-                    id: String(Date.now() + 1),
-                    role: "assistant",
-                    text: "عذراً، لم أتمكن من الاتصال بالخادم الآن. يمكنك التواصل مباشرة عبر واتساب الدعم الفني.",
-                    time: "الآن"
-                }
-            ])
+            if (data.chat) applyChat(data.chat)
+            else if (data.reply) setMessages((prev) => [...prev, { id: String(Date.now() + 1), role: "assistant", text: data.reply, time: fmtTime() }])
+        } catch {
+            setMessages((prev) => [...prev, { id: String(Date.now() + 1), role: "system", text: "الرسالة موصلتش، اتأكد من النت وجرب تاني.", time: fmtTime() }])
         } finally {
             setIsTyping(false)
         }
     }
+
+    const inTicket = chatState === "ticket"
+    const closed = chatState === "closed"
 
     return (
         <div className="fixed bottom-6 right-6 z-50 flex flex-col items-end gap-4 animate-in fade-in slide-in-from-bottom-4 duration-500 font-arabic">
@@ -316,8 +319,8 @@ export function SupportButton() {
                     >
                         {isOpen ? <X className="h-6 w-6" /> : <MessageCircle className="h-6 w-6" />}
                         <span className="absolute -top-1 -right-1 flex h-4 w-4">
-                            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-                            <span className="relative inline-flex rounded-full h-4 w-4 bg-emerald-500 border-2 border-background"></span>
+                            <span className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-75 ${unread ? "bg-red-400" : "bg-emerald-400"}`}></span>
+                            <span className={`relative inline-flex rounded-full h-4 w-4 border-2 border-background ${unread ? "bg-red-500" : "bg-emerald-500"}`}></span>
                         </span>
                     </Button>
                 </PopoverTrigger>
@@ -331,7 +334,7 @@ export function SupportButton() {
                     sideOffset={10}
                 >
                     {/* Header */}
-                    <div className="bg-gradient-to-l from-primary via-primary/95 to-indigo-900 p-4 text-white flex items-center justify-between shadow-md">
+                    <div className={`p-4 text-white flex items-center justify-between shadow-md ${inTicket ? "bg-gradient-to-l from-sky-700 to-indigo-900" : "bg-gradient-to-l from-primary via-primary/95 to-indigo-900"}`}>
                         <div className="flex items-center gap-3">
                             {activeTab === "ai-chat" && (
                                 <button
@@ -343,15 +346,17 @@ export function SupportButton() {
                                 </button>
                             )}
                             <div className="h-10 w-10 rounded-xl bg-white/15 backdrop-blur-sm border border-white/20 flex items-center justify-center font-bold shadow-inner">
-                                {activeTab === "ai-chat" ? <Bot className="h-5 w-5 text-emerald-300" /> : <Sparkles className="h-5 w-5 text-amber-300" />}
+                                {activeTab !== "ai-chat" ? <Sparkles className="h-5 w-5 text-amber-300" /> : inTicket ? <Headset className="h-5 w-5 text-sky-200" /> : <Bot className="h-5 w-5 text-emerald-300" />}
                             </div>
                             <div>
                                 <h3 className="font-extrabold text-sm tracking-wide flex items-center gap-1.5">
-                                    {activeTab === "ai-chat" ? "آلي منصة المنارة الذكي 🤖" : "مركز المساعدة والدعم"}
+                                    {activeTab !== "ai-chat" ? "مركز المساعدة والدعم" : inTicket ? `فريق دعم المنصة • شكوى #${ticketNo}` : closed ? "المحادثة خلصت" : "آلي منصة المنارة الذكي 🤖"}
                                 </h3>
                                 <div className="flex items-center gap-1.5 text-[11px] text-white/80 mt-0.5">
-                                    <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse"></span>
-                                    <span>{activeTab === "ai-chat" ? "مساعد فوري متاح 24/7" : "فريق الدعم والرد الفوري"}</span>
+                                    <span className={`h-2 w-2 rounded-full ${closed ? "bg-zinc-400" : "bg-emerald-400 animate-pulse"}`}></span>
+                                    <span>
+                                        {activeTab !== "ai-chat" ? "فريق الدعم والرد الفوري" : inTicket ? (agentName ? `معاك ${agentName} من الدعم` : "مستنيين حد من الفريق يستلمها") : closed ? "ابدأ محادثة جديدة لو محتاج حاجة" : "مساعد فوري متاح 24/7"}
+                                    </span>
                                 </div>
                             </div>
                         </div>
@@ -416,7 +421,7 @@ export function SupportButton() {
                         </div>
                     )}
 
-                    {/* Intake form: name, phone and category before chatting */}
+                    {/* Intake form: name, phone and category before every new chat */}
                     {activeTab === "ai-chat" && !intake && (
                         <div className="flex flex-col h-[480px] bg-background p-4 gap-3 overflow-y-auto" dir="rtl">
                             <p className="text-sm font-bold">قبل ما نبدأ، عرّفنا بيك علشان لو احتجنا نحوّل شكوتك لفريق الدعم يتواصلوا معاك:</p>
@@ -442,43 +447,44 @@ export function SupportButton() {
                         </div>
                     )}
 
-                    {/* AI Chat View */}
+                    {/* Chat View */}
                     {activeTab === "ai-chat" && intake && (
                         <div className="flex flex-col h-[480px] bg-background">
-                            {/* Messages List */}
                             <div className="flex-1 p-4 overflow-y-auto space-y-3.5 text-sm custom-scrollbar">
-                                {messages.map((msg) => (
-                                    <div
-                                        key={msg.id}
-                                        className={`flex gap-2.5 ${msg.role === "user" ? "flex-row-reverse" : "flex-row"}`}
-                                    >
-                                        <div
-                                            className={`h-8 w-8 rounded-full flex items-center justify-center shrink-0 text-xs font-bold shadow-sm ${
-                                                msg.role === "user"
-                                                    ? "bg-primary text-primary-foreground"
-                                                    : "bg-emerald-600 text-white"
-                                            }`}
-                                        >
-                                            {msg.role === "user" ? <User className="h-4 w-4" /> : <Bot className="h-4 w-4" />}
-                                        </div>
-                                        <div
-                                            className={`p-3.5 rounded-2xl max-w-[84%] transition-all ${
-                                                msg.role === "user"
-                                                    ? "bg-gradient-to-l from-primary via-primary to-indigo-600 text-white rounded-tr-xs shadow-md"
-                                                    : "bg-muted/70 dark:bg-zinc-900 border border-border/80 text-foreground rounded-tl-xs shadow-xs"
-                                            }`}
-                                        >
-                                            <FormattedMessage text={msg.text} isUser={msg.role === "user"} />
-                                            <div
-                                                className={`text-[10px] mt-1.5 opacity-60 text-left font-sans ${
-                                                    msg.role === "user" ? "text-white/80" : "text-muted-foreground"
-                                                }`}
-                                            >
-                                                {msg.time}
+                                {messages.map((msg) =>
+                                    msg.role === "system" ? (
+                                        <div key={msg.id} className="flex justify-center">
+                                            <div className="max-w-[92%] text-center text-[12px] font-bold whitespace-pre-wrap rounded-xl px-3 py-2 bg-amber-50 text-amber-900 border border-amber-200 dark:bg-amber-950/40 dark:text-amber-200 dark:border-amber-900">
+                                                {msg.text}
                                             </div>
                                         </div>
-                                    </div>
-                                ))}
+                                    ) : (
+                                        <div key={msg.id} className={`flex gap-2.5 ${msg.role === "user" ? "flex-row-reverse" : "flex-row"}`}>
+                                            <div
+                                                className={`h-8 w-8 rounded-full flex items-center justify-center shrink-0 text-xs font-bold shadow-sm ${
+                                                    msg.role === "user" ? "bg-primary text-primary-foreground" : msg.role === "agent" ? "bg-sky-600 text-white" : "bg-emerald-600 text-white"
+                                                }`}
+                                            >
+                                                {msg.role === "user" ? <User className="h-4 w-4" /> : msg.role === "agent" ? <Headset className="h-4 w-4" /> : <Bot className="h-4 w-4" />}
+                                            </div>
+                                            <div
+                                                className={`p-3.5 rounded-2xl max-w-[84%] transition-all ${
+                                                    msg.role === "user"
+                                                        ? "bg-gradient-to-l from-primary via-primary to-indigo-600 text-white rounded-tr-xs shadow-md"
+                                                        : msg.role === "agent"
+                                                          ? "bg-sky-50 dark:bg-sky-950/40 border border-sky-200 dark:border-sky-900 text-foreground rounded-tl-xs"
+                                                          : "bg-muted/70 dark:bg-zinc-900 border border-border/80 text-foreground rounded-tl-xs shadow-xs"
+                                                }`}
+                                            >
+                                                {msg.role === "agent" && <div className="text-[10px] font-black text-sky-700 dark:text-sky-300 mb-1">{msg.by_name} • فريق الدعم</div>}
+                                                <FormattedMessage text={msg.text} isUser={msg.role === "user"} />
+                                                {msg.time && (
+                                                    <div className={`text-[10px] mt-1.5 opacity-60 text-left font-sans ${msg.role === "user" ? "text-white/80" : "text-muted-foreground"}`}>{msg.time}</div>
+                                                )}
+                                            </div>
+                                        </div>
+                                    ),
+                                )}
 
                                 {isTyping && (
                                     <div className="flex gap-2.5 items-center text-muted-foreground text-xs p-1 animate-in fade-in">
@@ -494,59 +500,65 @@ export function SupportButton() {
                                 <div ref={chatEndRef} />
                             </div>
 
-                            {messages.some((m) => m.role === "user") && (
-                                <div className="px-3 py-1.5 border-t bg-amber-50 dark:bg-amber-950/30 flex items-center justify-between gap-2 text-[11px]">
-                                    {ticketNo ? (
-                                        <span className="font-bold text-amber-800 dark:text-amber-300">📌 شكوتك عند فريق الدعم برقم #{ticketNo}</span>
-                                    ) : (
-                                        <>
+                            {closed ? (
+                                <div className="p-3 border-t bg-muted/30 space-y-2">
+                                    <p className="text-[11px] text-center text-muted-foreground font-bold">المحادثة دي خلصت</p>
+                                    <Button onClick={startNewChat} className="w-full h-11 font-bold gap-2">
+                                        <RotateCcw className="h-4 w-4" /> ابدأ محادثة جديدة
+                                    </Button>
+                                </div>
+                            ) : (
+                                <>
+                                    {!inTicket && messages.some((m) => m.role === "user") && (
+                                        <div className="px-3 py-1.5 border-t bg-amber-50 dark:bg-amber-950/30 flex items-center justify-between gap-2 text-[11px]">
                                             <span className="font-bold text-amber-800 dark:text-amber-300">الآلي محلّش مشكلتك؟</span>
                                             <button onClick={escalate} disabled={escalating} className="font-bold bg-amber-500 hover:bg-amber-600 text-white rounded-full px-3 py-1 disabled:opacity-60">
                                                 {escalating ? "بيتسجل..." : "ابعتها لفريق الدعم"}
                                             </button>
-                                        </>
+                                        </div>
                                     )}
-                                </div>
-                            )}
 
-                            {/* Quick Suggestions Chips (No Scrollbar, smooth pills) */}
-                            <div className="px-3 py-2 border-t bg-muted/20 flex gap-2 overflow-x-auto whitespace-nowrap no-scrollbar scroll-smooth">
-                                {QUICK_SUGGESTIONS.map((q, idx) => (
-                                    <button
-                                        key={idx}
-                                        onClick={() => handleSendMessage(q)}
-                                        className="text-xs bg-card hover:bg-primary hover:text-primary-foreground border border-border/80 hover:border-primary px-3 py-1.5 rounded-full text-foreground transition-all shrink-0 font-medium shadow-2xs active:scale-95 cursor-pointer"
+                                    {!inTicket && (
+                                        <div className="px-3 py-2 border-t bg-muted/20 flex gap-2 overflow-x-auto whitespace-nowrap no-scrollbar scroll-smooth">
+                                            {QUICK_SUGGESTIONS.map((q, idx) => (
+                                                <button
+                                                    key={idx}
+                                                    onClick={() => handleSendMessage(q)}
+                                                    className="text-xs bg-card hover:bg-primary hover:text-primary-foreground border border-border/80 hover:border-primary px-3 py-1.5 rounded-full text-foreground transition-all shrink-0 font-medium shadow-2xs active:scale-95 cursor-pointer"
+                                                >
+                                                    {q}
+                                                </button>
+                                            ))}
+                                        </div>
+                                    )}
+
+                                    <form
+                                        onSubmit={(e) => {
+                                            e.preventDefault()
+                                            handleSendMessage()
+                                        }}
+                                        className="p-3 border-t bg-card/95 backdrop-blur-sm flex items-center gap-2"
                                     >
-                                        {q}
-                                    </button>
-                                ))}
-                            </div>
-
-                            {/* Input Area */}
-                            <form
-                                onSubmit={(e) => {
-                                    e.preventDefault()
-                                    handleSendMessage()
-                                }}
-                                className="p-3 border-t bg-card/95 backdrop-blur-sm flex items-center gap-2"
-                            >
-                                <Input
-                                    value={inputValue}
-                                    onChange={(e) => setInputValue(e.target.value)}
-                                    placeholder="اكتب استفسارك هنا وسيجيبك الآلي فوراً..."
-                                    className="text-sm h-11 bg-muted/40 rounded-xl border border-input focus-visible:ring-2 focus-visible:ring-primary/20 px-3.5"
-                                    disabled={isTyping}
-                                />
-                                <Button
-                                    type="submit"
-                                    size="icon"
-                                    className="h-11 w-11 rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground shadow-md transition-transform hover:scale-105 active:scale-95 shrink-0"
-                                    disabled={!inputValue.trim() || isTyping}
-                                    title="إرسال"
-                                >
-                                    <Send className="h-4 w-4" />
-                                </Button>
-                            </form>
+                                        <Input
+                                            value={inputValue}
+                                            onChange={(e) => setInputValue(e.target.value)}
+                                            placeholder={inTicket ? "اكتب رسالتك لفريق الدعم..." : "اكتب استفسارك هنا وسيجيبك الآلي فوراً..."}
+                                            className="text-sm h-11 bg-muted/40 rounded-xl border border-input focus-visible:ring-2 focus-visible:ring-primary/20 px-3.5"
+                                            disabled={isTyping}
+                                            maxLength={500}
+                                        />
+                                        <Button
+                                            type="submit"
+                                            size="icon"
+                                            className="h-11 w-11 rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground shadow-md transition-transform hover:scale-105 active:scale-95 shrink-0"
+                                            disabled={!inputValue.trim() || isTyping}
+                                            title="إرسال"
+                                        >
+                                            <Send className="h-4 w-4" />
+                                        </Button>
+                                    </form>
+                                </>
+                            )}
                         </div>
                     )}
                 </PopoverContent>

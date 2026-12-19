@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server"
 import { checkRateLimitAsync, getClientIp } from "@/lib/rate-limiter"
 import { categoryLabel, parseIntake } from "@/lib/ticket-categories"
-import { chatKey, createTicket, recordChat } from "@/lib/support-tickets"
+import { appendChat, chatKey, chats, createTicket, publicChat, tickets } from "@/lib/support-tickets"
 
 /**
  * Support chatbot.
@@ -169,6 +169,19 @@ export async function POST(request: Request) {
         const intake = parseIntake(body?.intake)
         const memKey = sessionId ? chatKey(user?.uid, sessionId) : null
 
+        // Escalated / finished chats: the bot's role is over.
+        if (memKey) {
+            const cur = (await chats().doc(memKey).get()).data()
+            if (cur?.state === "closed") {
+                return NextResponse.json({ mode: "closed", chat: publicChat(cur) })
+            }
+            if (cur?.state === "ticket") {
+                const next = await appendChat(memKey, [{ role: "user", text: message, by_name: cur.intake?.name }])
+                if (cur.ticket_id) await tickets().doc(cur.ticket_id).update({ last_customer_at: Date.now(), updated_at: Date.now() }).catch(() => {})
+                return NextResponse.json({ mode: "ticket", chat: publicChat(next) })
+            }
+        }
+
         // AI path — protect the free Gemini quota with an extra daily cap per user/IP.
         let reply: string | null = null
         let escalate = false
@@ -200,21 +213,22 @@ export async function POST(request: Request) {
         }
 
         // Transcript + ticket (only once the visitor filled name / phone / category)
-        let ticket: { id: string; number: number; token: string } | null = null
+        let chat: ReturnType<typeof publicChat> | null = null
         if (memKey && intake) {
             try {
-                await recordChat(memKey, intake, user?.uid || null, [
-                    { role: "user", text: message, at: Date.now() },
-                    { role: "assistant", text: reply.slice(0, 2000), at: Date.now() },
-                ])
+                let saved = await appendChat(
+                    memKey,
+                    [
+                        { role: "user", text: message, by_name: intake.name },
+                        { role: "assistant", text: reply.slice(0, 2000) },
+                    ],
+                    { intake, user_id: user?.uid || null },
+                )
                 if (escalate) {
-                    const t = await createTicket(memKey, { intake, userId: user?.uid || null, userRole: user?.role, reason: "ai", request })
-                    ticket = { id: t.id, number: t.number, token: t.token }
-                    const note = t.existed
-                        ? `\n\n📌 شكوتك متسجلة عند فريق دعم المنصة برقم #${t.number}، وهيتواصلوا معاك على رقم ${intake.phone}.`
-                        : `\n\n📌 سجلت شكوتك لفريق دعم المنصة برقم #${t.number}. هيتواصلوا معاك على رقم ${intake.phone} في أقرب وقت، ولما تتحل هبلغك هنا.`
-                    reply = reply + note
+                    await createTicket(memKey, { intake, userId: user?.uid || null, userRole: user?.role, reason: "ai", request })
+                    saved = (await chats().doc(memKey).get()).data() as any
                 }
+                chat = publicChat(saved)
             } catch (e) {
                 console.warn("support transcript/ticket failed:", e)
             }
@@ -245,7 +259,7 @@ export async function POST(request: Request) {
             console.warn("Failed to log AI activity:", logErr)
         }
 
-        return NextResponse.json({ reply, source, ticket })
+        return NextResponse.json({ reply, source, chat })
     } catch (error) {
         console.error("AI support error:", error)
         return NextResponse.json({
