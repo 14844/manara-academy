@@ -1,11 +1,14 @@
 "use client"
 
 import { useState } from "react"
-import { Plus, Trash2, Copy, ChevronUp, ChevronDown, Check, X, ClipboardPaste, AlertTriangle, ListChecks, PenLine } from "lucide-react"
+import { Plus, Trash2, Copy, ChevronUp, ChevronDown, Check, X, ClipboardPaste, AlertTriangle, ListChecks, PenLine, Camera } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
 import { FileUploader } from "@/components/file-uploader"
 import { toast } from "sonner"
+import { RichEditor } from "@/components/math/rich-editor"
+import { importLatex, richFilled } from "@/lib/rich-text"
+import { photoAllowed } from "@/lib/exam-photos"
 
 interface Question {
     id: string
@@ -15,11 +18,14 @@ interface Question {
     correctAnswer: number
     points?: number
     type?: "mcq" | "essay"
+    /** essay: can the student answer with a photo? unset = default for the lesson kind */
+    photo?: boolean
 }
 
 interface QuestionBuilderProps {
     questions: Question[]
     onChange: (questions: Question[]) => void
+    kind?: "exam" | "assignment"
 }
 
 const MIN_OPTS = 2
@@ -30,11 +36,11 @@ const blank = (type: "mcq" | "essay"): Question => ({ id: newId(), text: "", opt
 /** What a question still needs before a student can answer it fairly. */
 function problems(q: Question): string[] {
     const out: string[] = []
-    if (!q.text.trim() && !q.imageUrl) out.push("اكتب السؤال أو ارفع صورة")
+    if (!richFilled(q.text) && !q.imageUrl) out.push("اكتب السؤال أو ارفع صورة")
     if ((q.type || "mcq") === "mcq") {
-        const filled = q.options.filter((o) => o.trim()).length
+        const filled = q.options.filter((o) => richFilled(o)).length
         if (filled < MIN_OPTS) out.push("محتاج خيارين على الأقل")
-        if (!q.options[q.correctAnswer]?.trim()) out.push("حدد الإجابة الصح")
+        if (!richFilled(q.options[q.correctAnswer])) out.push("حدد الإجابة الصح")
     }
     return out
 }
@@ -53,7 +59,7 @@ function parseBulk(raw: string): Question[] {
         .filter((lines) => lines.length)
         .map((lines) => {
             const [first, ...rest] = lines
-            const text = first.replace(/^\s*(?:س|سؤال)?\s*[0-9٠-٩]+\s*[).:\-]\s*/, "").trim()
+            const text = importLatex(first.replace(/^\s*(?:س|سؤال)?\s*[0-9٠-٩]+\s*[).:\-]\s*/, "").trim())
             if (!rest.length) return { ...blank("essay"), text }
             let correct = 0
             const options = rest.slice(0, MAX_OPTS).map((l, i) => {
@@ -62,14 +68,14 @@ function parseBulk(raw: string): Question[] {
                     correct = i
                     o = o.replace(/^\*\s*|\s*\*$/g, "")
                 }
-                return o.replace(marker, "").trim()
+                return importLatex(o.replace(marker, "").trim())
             })
             while (options.length < MIN_OPTS) options.push("")
             return { ...blank("mcq"), text, options, correctAnswer: correct }
         })
 }
 
-export function QuestionBuilder({ questions, onChange }: QuestionBuilderProps) {
+export function QuestionBuilder({ questions, onChange, kind = "exam" }: QuestionBuilderProps) {
     const [bulkOpen, setBulkOpen] = useState(false)
     const [bulk, setBulk] = useState("")
 
@@ -196,12 +202,9 @@ export function QuestionBuilder({ questions, onChange }: QuestionBuilderProps) {
 
                         {/* question + image */}
                         <div className="flex flex-col md:flex-row gap-3">
-                            <Textarea
-                                value={q.text}
-                                onChange={(e) => update(idx, { text: e.target.value })}
-                                placeholder={q.imageUrl ? "اكتب السؤال (اختياري لأن فيه صورة)" : "اكتب السؤال هنا..."}
-                                className="flex-1 min-h-20 text-base leading-relaxed resize-y"
-                            />
+                            <div className="flex-1 min-w-0">
+                                <RichEditor value={q.text} onChange={(v) => update(idx, { text: v })} importPaste placeholder={q.imageUrl ? "اكتب السؤال (اختياري لأن فيه صورة)" : "اكتب السؤال هنا..."} addLabel="ضيف معادلة" />
+                            </div>
                             <div className="md:w-48 shrink-0">
                                 {q.imageUrl ? (
                                     <div className="relative group rounded-xl overflow-hidden bg-muted h-28 md:h-full min-h-20">
@@ -238,12 +241,7 @@ export function QuestionBuilder({ questions, onChange }: QuestionBuilderProps) {
                                                 >
                                                     <Check className="h-4 w-4" />
                                                 </button>
-                                                <input
-                                                    value={opt}
-                                                    onChange={(e) => setOption(idx, o, e.target.value)}
-                                                    placeholder={`الخيار ${o + 1}`}
-                                                    className="flex-1 min-w-0 bg-transparent outline-none text-sm font-medium py-1.5"
-                                                />
+                                                <RichEditor compact importPaste value={opt} onChange={(v) => setOption(idx, o, v)} placeholder={`الخيار ${o + 1}`} />
                                                 {q.options.length > MIN_OPTS && (
                                                     <button type="button" onClick={() => removeOption(idx, o)} className="text-muted-foreground hover:text-rose-500" title="احذف الخيار">
                                                         <X className="h-4 w-4" />
@@ -260,8 +258,27 @@ export function QuestionBuilder({ questions, onChange }: QuestionBuilderProps) {
                                 )}
                             </div>
                         ) : (
-                            <div className="rounded-xl bg-primary/5 px-4 py-3 text-sm text-muted-foreground flex items-center gap-2">
-                                <PenLine className="h-4 w-4 text-primary shrink-0" /> الطالب هيكتب الإجابة بنفسه (اللصق ممنوع)، وإنت اللي هتصححها.
+                            <div className="space-y-2">
+                                <div className="rounded-xl bg-primary/5 px-4 py-3 text-sm text-muted-foreground flex items-center gap-2">
+                                    <PenLine className="h-4 w-4 text-primary shrink-0" /> الطالب هيكتب الإجابة بنفسه (اللصق ممنوع) ويقدر يضيف معادلات، وإنت اللي هتصححها.
+                                </div>
+                                {(() => {
+                                    const on = photoAllowed(q, kind)
+                                    return (
+                                        <button type="button" onClick={() => update(idx, { photo: !on })} className="w-full flex items-center gap-3 rounded-xl bg-muted/50 hover:bg-muted px-4 py-3 text-right transition">
+                                            <Camera className={`h-5 w-5 shrink-0 ${on ? "text-primary" : "text-muted-foreground"}`} />
+                                            <span className="flex-1 min-w-0">
+                                                <span className="block text-sm font-bold">الطالب يقدر يصوّر إجابته ويرفعها</span>
+                                                <span className="block text-[11px] text-muted-foreground">
+                                                    {kind === "exam" ? "في الامتحان مقفولة من الأول، لأن الطالب ممكن يصوّر الإجابة من الكتاب." : "لحد 3 صور للسؤال، ويقدر يقصها ويكتب عليها قبل الرفع."}
+                                                </span>
+                                            </span>
+                                            <span className={`relative h-6 w-11 shrink-0 rounded-full transition ${on ? "bg-primary" : "bg-muted-foreground/30"}`}>
+                                                <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all ${on ? "right-0.5" : "right-[1.375rem]"}`} />
+                                            </span>
+                                        </button>
+                                    )
+                                })()}
                             </div>
                         )}
 

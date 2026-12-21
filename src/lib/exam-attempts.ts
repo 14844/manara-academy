@@ -1,5 +1,6 @@
 import { adminDb } from "@/lib/firebase/admin";
 import { logServerActivity } from "@/lib/server-activity-logger";
+import { plainText } from "@/lib/rich-text";
 
 /** Server-side exam attempts: the clock, the answers and the device lock all live here, never on the client. */
 
@@ -69,8 +70,9 @@ export function integrityUpdate(a: Attempt, patch: Record<string, any>, now: num
     const flags = { ...(a.flags || {}) };
     for (const [qid, val] of Object.entries(patch)) {
         if (typeof val !== "string") continue;
-        const before = typeof a.answers?.[qid] === "string" ? a.answers[qid].length : 0;
-        const delta = val.length - before;
+        // equations are built in their own popup (and can't be pasted), so only typed text is measured
+        const before = typeof a.answers?.[qid] === "string" ? plainText(a.answers[qid]).length : 0;
+        const delta = plainText(val).length - before;
         if (delta <= 0) continue;
         const rate = delta / dt;
         const f = flags[qid] || { jumps: 0, max_jump: 0, max_rate: 0 };
@@ -107,7 +109,7 @@ export async function finalizeAttempt(uid: string, lessonId: string, reason: "su
             full += pts;
             if (q.type === "essay") {
                 essay = true;
-                const ans = typeof answers[q.id] === "string" ? answers[q.id] : "";
+                const ans = typeof answers[q.id] === "string" ? plainText(answers[q.id]) : "";
                 const f = a.flags?.[q.id];
                 const ty = a.typing?.[q.id];
                 const typedTooLittle = ans.length > 40 && (ty?.keys ?? 0) < ans.length * 0.5;
@@ -148,6 +150,8 @@ export async function finalizeAttempt(uid: string, lessonId: string, reason: "su
             type: a.type || "exam",
             score,
             answers,
+            // photo answers (paths) per essay question
+            answer_images: (a as any).images && Object.keys((a as any).images).length ? (a as any).images : null,
             needs_grading: essay,
             end_reason: reason,
             tab_switches: a.tab_switches || 0,

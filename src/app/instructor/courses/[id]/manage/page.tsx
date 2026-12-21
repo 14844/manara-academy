@@ -476,7 +476,7 @@ export default function ManageCoursePage() {
                                                                     <DialogHeader>
                                                                         <DialogTitle>منشئ الواجب - {item.title}</DialogTitle>
                                                                     </DialogHeader>
-                                                                    <QuestionBuilder
+                                                                    <QuestionBuilder kind="assignment"
                                                                         questions={item.questions || []}
                                                                         onChange={(qs) => {
                                                                             const newModules = [...modules]
@@ -530,7 +530,7 @@ export default function ManageCoursePage() {
                                                                 <DialogHeader>
                                                                     <DialogTitle>منشئ الاختبار - {item.title}</DialogTitle>
                                                                 </DialogHeader>
-                                                                <QuestionBuilder
+                                                                <QuestionBuilder kind="exam"
                                                                     questions={item.questions || []}
                                                                     onChange={(qs) => {
                                                                         const newModules = [...modules]

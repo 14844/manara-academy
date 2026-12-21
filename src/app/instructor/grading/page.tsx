@@ -1,4 +1,6 @@
 "use client"
+import { MathText } from "@/components/math/math-text"
+import { AnswerView } from "@/components/math/answer-view"
 import { PasteFlag } from "@/components/courses/paste-flag"
 
 import { useState, useEffect } from "react"
@@ -282,7 +284,7 @@ export default function InstructorGradingPage() {
                                                 <Badge variant="outline" className="mb-2">سؤال مقالي {idx + 1}</Badge>
                                                 <Badge className="bg-zinc-800 text-[10px]">{q.points || 1} نقاط</Badge>
                                             </div>
-                                            <h5 className="font-bold text-lg leading-relaxed">{q.text || "سؤال مقالي"}</h5>
+                                            <h5 className="font-bold text-lg leading-relaxed">{q.text ? <MathText text={q.text} /> : "سؤال مقالي"}</h5>
                                             {(q.imageUrl || q.image_url) && (
                                                 <div className="mt-4 border rounded-lg overflow-hidden max-w-sm bg-white">
                                                     <img src={`/api/storage/sign?url=${encodeURIComponent(q.imageUrl || q.image_url || "")}&courseId=${encodeURIComponent(selectedSubmission.course_id)}`} alt="" className="w-full h-auto" />
@@ -292,8 +294,8 @@ export default function InstructorGradingPage() {
                                         <CardContent className="pt-6 space-y-4">
                                             <div className="space-y-2">
                                                 <Label className="text-xs font-bold text-muted-foreground">إجابة الطالب:</Label>
-                                                <div className="p-4 rounded-xl bg-muted/40 border whitespace-pre-wrap text-sm leading-relaxed min-h-[100px]">
-                                                    {selectedSubmission.answers[q.id] || <span className="text-red-400 italic">لم يقم الطالب بالإجابة</span>}
+                                                <div className="p-4 rounded-xl bg-muted/40 border text-sm leading-relaxed min-h-[100px]">
+                                                    <AnswerView text={selectedSubmission.answers?.[q.id]} images={selectedSubmission.answer_images?.[q.id]} />
                                                 </div>
                                                 <PasteFlag info={selectedSubmission.suspicious_paste?.[q.id]} />
                                             </div>

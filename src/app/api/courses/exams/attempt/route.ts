@@ -23,6 +23,7 @@ function clientState(a: Attempt, now: number) {
         endsAt: a.ends_at,
         serverNow: now,
         answers: a.answers || {},
+        images: (a as any).images || {},
         visited: a.visited || [],
         tabSwitches: a.tab_switches || 0,
         maxTabSwitches: MAX_TAB_SWITCHES,

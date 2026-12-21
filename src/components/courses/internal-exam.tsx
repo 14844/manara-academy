@@ -1,5 +1,7 @@
 "use client"
 
+import { MathText } from "@/components/math/math-text"
+import { AnswerView } from "@/components/math/answer-view"
 import { useState, useEffect, useCallback } from "react"
 import { Timer, AlertCircle, CheckCircle2, XCircle, Trophy, Loader2, ArrowLeft, ArrowRight, HelpCircle, FileText } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -280,7 +282,7 @@ export function InternalExam({ courseId, lessonId, examData, onComplete, type = 
                             const isEssay = q.type === 'essay'
                             const isCorrect = isEssay && !needsGrading ? ((initialSubmission?.grading_details?.[q.id] || 0) > 0) : (studentAnswer === correctOf(q))
                             const earnedPoints = isEssay ? (initialSubmission?.grading_details?.[q.id] || 0) : (isCorrect ? (q.points || 1) : 0)
-                            const isSkipped = studentAnswer === undefined || (isEssay && !studentAnswer);
+                            const isSkipped = studentAnswer === undefined || (isEssay && !studentAnswer && !initialSubmission?.answer_images?.[q.id]?.length);
 
                             // Filtering Logic
                             if (resultsFilter === 'correct' && !isCorrect) return null;
@@ -294,7 +296,7 @@ export function InternalExam({ courseId, lessonId, examData, onComplete, type = 
                                         <div className="flex items-start justify-between gap-4">
                                             <div className="space-y-1">
                                                 <Badge variant="outline" className="mb-2">السؤال {qIdx + 1} ({isEssay ? 'سؤال مقالي' : 'اختيار من متعدد'})</Badge>
-                                                <h4 className="font-bold text-lg leading-relaxed">{q.text}</h4>
+                                                <h4 className="font-bold text-lg leading-relaxed"><MathText text={q.text} /></h4>
                                                 <p className="text-xs font-bold text-muted-foreground">الدرجة: {earnedPoints} من {q.points || 1}</p>
                                             </div>
                                             {isCorrect ? (
@@ -317,8 +319,8 @@ export function InternalExam({ courseId, lessonId, examData, onComplete, type = 
                                         {isEssay ? (
                                             <div className="space-y-2">
                                                 <p className="text-xs font-bold text-muted-foreground">إجابتك:</p>
-                                                <div className="p-4 bg-muted/30 rounded-lg border italic text-sm">
-                                                    {studentAnswer || "لا توجد إجابة"}
+                                                <div className="p-4 bg-muted/30 rounded-lg border text-sm">
+                                                    <AnswerView text={studentAnswer} images={initialSubmission?.answer_images?.[q.id]} empty="لا توجد إجابة" />
                                                 </div>
                                                 {!needsGrading && (
                                                     <div className="rounded-xl bg-primary/10 p-3 space-y-1">
@@ -358,7 +360,7 @@ export function InternalExam({ courseId, lessonId, examData, onComplete, type = 
                                                         <div className={`h-6 w-6 rounded-full border-2 flex items-center justify-center text-xs ${isCorrectOption ? 'border-green-500 bg-green-500 text-white' : isSelected ? 'border-red-500 bg-red-500 text-white' : 'border-muted-foreground/30'}`}>
                                                             {oIdx + 1}
                                                         </div>
-                                                        <span className="flex-1">{option}</span>
+                                                        <span className="flex-1"><MathText text={option} /></span>
                                                         {isCorrectOption && (
                                                             <span className="flex items-center gap-1 text-[11px] font-black shrink-0">
                                                                 <CheckCircle2 className="h-4 w-4" /> {isSelected ? "إجابتك صح" : "الإجابة الصح"}

@@ -1,13 +1,19 @@
 "use client"
 
 import { useCallback, useEffect, useRef, useState } from "react"
-import { AlertCircle, CheckCircle2, FileText, Loader2, Timer, ArrowLeft, ArrowRight, ShieldAlert, WifiOff, MonitorSmartphone } from "lucide-react"
+import { AlertCircle, CheckCircle2, FileText, Loader2, Timer, ArrowLeft, ArrowRight, ShieldAlert, WifiOff, MonitorSmartphone, Camera } from "lucide-react"
+import { PhotoEditor } from "@/components/math/photo-editor"
+import { PhotoStrip } from "@/components/math/answer-view"
+import { MAX_PHOTOS_PER_QUESTION, photoAllowed } from "@/lib/exam-photos"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardFooter } from "@/components/ui/card"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { MathText } from "@/components/math/math-text"
+import { RichEditor, type TextBoxProps } from "@/components/math/rich-editor"
+import { plainText, richFilled } from "@/lib/rich-text"
 
-type Q = { id: string; text: string; imageUrl?: string; image_url?: string; options: string[]; type?: "mcq" | "essay"; points?: number }
+type Q = { id: string; text: string; imageUrl?: string; image_url?: string; options: string[]; type?: "mcq" | "essay"; points?: number; photo?: boolean }
 export type FinishInfo = { score: number; needs_grading: boolean; answers: Record<string, any>; reason: string; maxed?: boolean }
 
 type Props = {
@@ -27,7 +33,7 @@ const HEARTBEAT = 15000
 const MAX_INPUT_JUMP = 25 // one input event can't add more than this when a human types
 
 const sidKey = (lessonId: string) => `exam_sid_${lessonId}`
-const answered = (v: unknown) => (typeof v === "string" ? v.trim().length > 0 : v !== undefined && v !== null)
+const answered = (v: unknown) => (typeof v === "string" ? richFilled(v) : v !== undefined && v !== null)
 
 export function ExamRunner({ courseId, lessonId, title, description, duration, questions, type, onFinished }: Props) {
     const [phase, setPhase] = useState<"loading" | "intro" | "resume" | "busy" | "running" | "takenOver" | "done">("loading")
@@ -45,6 +51,9 @@ export function ExamRunner({ courseId, lessonId, title, description, duration, q
     const [confirmOpen, setConfirmOpen] = useState(false)
     const [submitting, setSubmitting] = useState(false)
     const [pasteWarn, setPasteWarn] = useState(0)
+    const [images, setImages] = useState<Record<string, string[]>>({})
+    /** while the camera / file picker is open, leaving the page isn't counted against the student */
+    const pickingUntil = useRef(0)
 
     const sid = useRef<string | null>(null)
     const offset = useRef(0)
@@ -182,6 +191,7 @@ export function ExamRunner({ courseId, lessonId, title, description, duration, q
             offset.current = r.data.serverNow - Date.now()
             setEndsAt(r.data.endsAt)
             setAnswers(r.data.answers || {})
+            setImages(r.data.images || {})
             const v = new Set<string>(r.data.visited || [])
             if (questions[0]) v.add(questions[0].id)
             setVisited(v)
@@ -237,7 +247,7 @@ export function ExamRunner({ courseId, lessonId, title, description, duration, q
     useEffect(() => {
         if (phase !== "running") return
         const left = () => {
-            if (Date.now() - lastTab.current < 1500 || finishing.current) return
+            if (Date.now() - lastTab.current < 1500 || finishing.current || Date.now() < pickingUntil.current) return
             lastTab.current = Date.now()
             flush("tab").then((r) => {
                 const n = r?.data?.tabSwitches
@@ -276,7 +286,7 @@ export function ExamRunner({ courseId, lessonId, title, description, duration, q
         toast.error(NO_PASTE)
     }
 
-    const missing = questions.map((q, i) => ({ q, i })).filter(({ q }) => !answered(answers[q.id]))
+    const missing = questions.map((q, i) => ({ q, i })).filter(({ q }) => !answered(answers[q.id]) && !images[q.id]?.length)
 
     const askSubmit = () => {
         if (missing.length) setMissingOpen(true)
@@ -457,7 +467,7 @@ export function ExamRunner({ courseId, lessonId, title, description, duration, q
 
                 <div className="flex flex-wrap gap-2">
                     {questions.map((qq, i) => {
-                        const isAns = answered(answers[qq.id])
+                        const isAns = answered(answers[qq.id]) || !!images[qq.id]?.length
                         const seen = visited.has(qq.id)
                         const color = isAns ? "bg-blue-500 text-white" : seen ? "bg-rose-500/15 text-rose-600 dark:text-rose-300" : "bg-muted text-muted-foreground"
                         return (
@@ -487,14 +497,25 @@ export function ExamRunner({ courseId, lessonId, title, description, duration, q
                             سؤال {current + 1} من {questions.length} {q.type === "essay" ? "(مقالي)" : ""} {q.points ? `• ${q.points} درجة` : ""}
                         </div>
                         {(q.imageUrl || q.image_url) && <QuestionImage key={q.id} src={`/api/storage/sign?url=${encodeURIComponent(q.imageUrl || q.image_url || "")}&courseId=${encodeURIComponent(courseId)}`} />}
-                        <h2 className={`text-xl font-bold leading-relaxed ${!q.text ? "text-muted-foreground text-sm" : ""}`}>{q.text || "انظر للصورة المرفقة للإجابة على السؤال"}</h2>
+                        <h2 className={`text-xl font-bold leading-relaxed ${!q.text ? "text-muted-foreground text-sm" : ""}`}>{q.text ? <MathText text={q.text} /> : "انظر للصورة المرفقة للإجابة على السؤال"}</h2>
                     </div>
 
                     {q.type === "essay" ? (
                         <EssayBox key={q.id} value={answers[q.id] || ""} onChange={(v) => setAnswer(q.id, v)} onBlocked={() => blockPaste(q.id)} onTyped={(n) => {
                             const t = typing.current[q.id] || { keys: 0, blocked: 0 }
                             typing.current[q.id] = { ...t, keys: t.keys + n }
-                        }} flash={pasteWarn} />
+                        }} flash={pasteWarn} extra={photoAllowed(q, type) ? (
+                            <PhotoAnswer
+                                key={`p_${q.id}`}
+                                courseId={courseId}
+                                lessonId={lessonId}
+                                questionId={q.id}
+                                sessionId={sid.current}
+                                images={images[q.id] || []}
+                                onImages={(list) => setImages((m) => ({ ...m, [q.id]: list }))}
+                                onPicking={(ms) => (pickingUntil.current = Date.now() + ms)}
+                            />
+                        ) : undefined} />
                     ) : (
                         <div className="space-y-3">
                             {q.options.map((opt, idx) => (
@@ -505,7 +526,7 @@ export function ExamRunner({ courseId, lessonId, title, description, duration, q
                                     onCopy={(e) => e.preventDefault()}
                                 >
                                     <span className={`h-6 w-6 rounded-full border-2 flex items-center justify-center text-xs shrink-0 ${answers[q.id] === idx ? "border-primary bg-primary text-white" : "border-muted-foreground/40"}`}>{idx + 1}</span>
-                                    <span className="flex-1 leading-relaxed">{opt}</span>
+                                    <span className="flex-1 leading-relaxed"><MathText text={opt} /></span>
                                 </button>
                             ))}
                         </div>
@@ -616,19 +637,42 @@ function QuestionImage({ src }: { src: string }) {
     )
 }
 
-/** Essay answer box: typing only. Paste, drop, autofill-style injections and big programmatic jumps are refused. */
-function EssayBox({ value, onChange, onBlocked, onTyped, flash }: { value: string; onChange: (v: string) => void; onBlocked: () => void; onTyped: (n: number) => void; flash: number }) {
-    const ref = useRef<HTMLTextAreaElement>(null)
-    const cbs = useRef({ onBlocked, onTyped })
-    cbs.current = { onBlocked, onTyped }
+/** Essay answer: typed text + equations (one string). Paste, drop and injected text are refused everywhere, the equation popup included. */
+function EssayBox({ value, onChange, onBlocked, onTyped, flash, extra }: { value: string; onChange: (v: string) => void; onBlocked: () => void; onTyped: (n: number) => void; flash: number; extra?: React.ReactNode }) {
     const [shake, setShake] = useState(false)
-
     useEffect(() => {
         if (!flash) return
         setShake(true)
         const t = setTimeout(() => setShake(false), 600)
         return () => clearTimeout(t)
     }, [flash])
+
+    return (
+        <div className="space-y-2.5">
+            <div className={`flex items-center gap-2 rounded-xl px-3 py-2 text-xs sm:text-sm font-bold transition ${shake ? "bg-red-600 text-white scale-[1.02]" : "bg-red-500/10 text-red-700 dark:text-red-300"}`}>
+                <ShieldAlert className="h-4 w-4 shrink-0" />
+                {NO_PASTE}
+            </div>
+            <label className="font-bold flex items-center gap-2 text-sm">
+                <FileText className="h-4 w-4 text-primary" /> اكتب إجابتك:
+            </label>
+            <RichEditor
+                value={value}
+                onChange={onChange}
+                placeholder="اكتب إجابتك بنفسك هنا..."
+                protect={onBlocked}
+                extra={extra}
+                renderText={(p) => <GuardedTextarea {...p} onBlocked={onBlocked} onTyped={onTyped} />}
+            />
+            <div className="text-[11px] text-muted-foreground">{plainText(value).trim().length} حرف</div>
+        </div>
+    )
+}
+
+function GuardedTextarea({ value, onChange, placeholder, first, onBlocked, onTyped }: TextBoxProps & { onBlocked: () => void; onTyped: (n: number) => void }) {
+    const ref = useRef<HTMLTextAreaElement>(null)
+    const cbs = useRef({ onBlocked, onTyped })
+    cbs.current = { onBlocked, onTyped }
 
     useEffect(() => {
         const el = ref.current
@@ -659,47 +703,118 @@ function EssayBox({ value, onChange, onBlocked, onTyped, flash }: { value: strin
     }, [])
 
     return (
-        <div className="space-y-2">
-            <div className={`flex items-center gap-2 rounded-xl border-2 px-3 py-2 text-sm font-black transition ${shake ? "bg-red-600 text-white border-red-700 scale-[1.02]" : "bg-red-50 text-red-700 border-red-200"}`}>
-                <ShieldAlert className="h-4 w-4 shrink-0" />
-                {NO_PASTE}
-            </div>
-            <label className="font-bold flex items-center gap-2 text-sm">
-                <FileText className="h-4 w-4 text-primary" /> اكتب إجابتك:
-            </label>
-            <textarea
-                ref={ref}
-                value={value}
+        <textarea
+            ref={ref}
+            value={value}
+            onChange={(e) => {
+                const v = e.target.value
+                // one input event adding a big chunk is never human typing (paste, script, autofill)
+                if (v.length - value.length > MAX_INPUT_JUMP) {
+                    cbs.current.onBlocked()
+                    return
+                }
+                onChange(v)
+            }}
+            onCopy={(e) => e.preventDefault()}
+            onCut={(e) => e.preventDefault()}
+            onContextMenu={(e) => e.preventDefault()}
+            onKeyDown={(e) => {
+                if ((e.ctrlKey || e.metaKey) && ["v", "V", "ر"].includes(e.key)) {
+                    e.preventDefault()
+                    cbs.current.onBlocked()
+                }
+                if (e.shiftKey && e.key === "Insert") {
+                    e.preventDefault()
+                    cbs.current.onBlocked()
+                }
+            }}
+            autoComplete="off"
+            autoCorrect="off"
+            spellCheck={false}
+            data-gramm="false"
+            placeholder={placeholder}
+            rows={first ? 5 : 1}
+            className={`w-full field-sizing-content text-lg leading-relaxed border-2 focus:border-primary outline-none transition px-4 py-3 rounded-xl bg-background resize-none ${first ? "min-h-[160px]" : "min-h-12"}`}
+        />
+    )
+}
+/** "Photo of my answer": pick / take a photo → crop & write on it → it uploads straight into the running exam. */
+function PhotoAnswer({ courseId, lessonId, questionId, sessionId, images, onImages, onPicking }: { courseId: string; lessonId: string; questionId: string; sessionId: string | null; images: string[]; onImages: (l: string[]) => void; onPicking: (ms: number) => void }) {
+    const input = useRef<HTMLInputElement>(null)
+    const [file, setFile] = useState<File | null>(null)
+    const [busy, setBusy] = useState(false)
+    const left = MAX_PHOTOS_PER_QUESTION - images.length
+
+    useEffect(() => {
+        const el = input.current
+        if (!el) return
+        const done = () => onPicking(1500)
+        el.addEventListener("cancel", done)
+        return () => el.removeEventListener("cancel", done)
+    }, [onPicking])
+
+    const upload = async (b: Blob) => {
+        setBusy(true)
+        try {
+            const res = await fetch("/api/courses/exams/answer-image", {
+                method: "POST",
+                headers: { "Content-Type": "application/octet-stream", "x-course-id": courseId, "x-lesson-id": lessonId, "x-question-id": questionId, "x-session-id": sessionId || "" },
+                body: b,
+            })
+            const d = await res.json().catch(() => ({}))
+            if (!res.ok) throw new Error(d.error || "الصورة مترفعتش")
+            onImages(d.images || [])
+            setFile(null)
+            toast.success("الصورة اترفعت واتحفظت مع إجابتك")
+        } catch (e: any) {
+            toast.error(e.message || "الصورة مترفعتش، جرّب تاني")
+        } finally {
+            setBusy(false)
+        }
+    }
+
+    const remove = async (path: string) => {
+        if (!confirm("تشيل الصورة دي؟")) return
+        const res = await fetch("/api/courses/exams/answer-image", { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ courseId, lessonId, questionId, sessionId, path }) })
+        const d = await res.json().catch(() => ({}))
+        if (res.ok) onImages(d.images || [])
+        else toast.error(d.error || "مقدرناش نشيلها")
+    }
+
+    return (
+        <>
+            <button
+                type="button"
+                disabled={left <= 0}
+                onClick={() => {
+                    onPicking(3 * 60_000)
+                    input.current?.click()
+                }}
+                className="h-10 rounded-xl bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/15 px-4 text-sm font-bold flex items-center gap-2 transition disabled:opacity-50"
+            >
+                <Camera className="h-4 w-4" /> صوّر إجابتك
+                <span className="rounded-full bg-emerald-500/15 px-1.5 text-[11px]">
+                    {images.length}/{MAX_PHOTOS_PER_QUESTION}
+                </span>
+            </button>
+            <input
+                ref={input}
+                type="file"
+                accept="image/png,image/jpeg,image/webp,image/heic,image/heif"
+                className="hidden"
                 onChange={(e) => {
-                    const v = e.target.value
-                    // one input event adding a big chunk is never human typing (paste, script, autofill)
-                    if (v.length - value.length > MAX_INPUT_JUMP) {
-                        cbs.current.onBlocked()
-                        return
-                    }
-                    onChange(v)
+                    onPicking(1500)
+                    const f = e.target.files?.[0]
+                    e.target.value = ""
+                    if (f) setFile(f)
                 }}
-                onCopy={(e) => e.preventDefault()}
-                onCut={(e) => e.preventDefault()}
-                onContextMenu={(e) => e.preventDefault()}
-                onKeyDown={(e) => {
-                    if ((e.ctrlKey || e.metaKey) && ["v", "V", "ر"].includes(e.key)) {
-                        e.preventDefault()
-                        cbs.current.onBlocked()
-                    }
-                    if (e.shiftKey && e.key === "Insert") {
-                        e.preventDefault()
-                        cbs.current.onBlocked()
-                    }
-                }}
-                autoComplete="off"
-                autoCorrect="off"
-                spellCheck={false}
-                data-gramm="false"
-                placeholder="اكتب إجابتك بنفسك هنا..."
-                className="w-full min-h-[200px] text-lg leading-relaxed border-2 focus:border-primary outline-none transition p-4 rounded-xl bg-background"
             />
-            <div className="text-[11px] text-muted-foreground">{value.length} حرف</div>
-        </div>
+            {images.length > 0 && (
+                <div className="basis-full">
+                    <PhotoStrip paths={images} onRemove={remove} />
+                </div>
+            )}
+            <PhotoEditor file={file} busy={busy} onClose={() => setFile(null)} onDone={upload} />
+        </>
     )
 }
