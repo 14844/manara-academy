@@ -47,6 +47,7 @@ import {
     DialogFooter
 } from "@/components/ui/dialog"
 import { WalletSkeleton } from "@/components/skeletons"
+import { NextWithdrawalCard, daysLabel } from "@/components/instructor/next-withdrawal-card"
 
 export default function InstructorWithdrawalsPage() {
     const [user, setUser] = useState<any>(null)
@@ -241,7 +242,9 @@ export default function InstructorWithdrawalsPage() {
     const diffMs = Date.now() - lastReqTime
     const isWithinWeek = latestReq && diffMs < sevenDaysMs
     const remainingDays = Math.ceil((sevenDaysMs - diffMs) / (1000 * 60 * 60 * 24))
-    const nextEligibleDate = latestReq ? new Date(lastReqTime + sevenDaysMs).toLocaleDateString('ar-EG', { dateStyle: 'medium' }) : ""
+    const nextEligibleDate = latestReq ? new Date(lastReqTime + sevenDaysMs).toLocaleString('ar-EG-u-nu-latn', { weekday: 'long', day: 'numeric', month: 'long', hour: 'numeric', minute: '2-digit' }) : ""
+    const paidRequests = sortedRequests.filter(r => r.status === "paid")
+    const paidTotal = paidRequests.reduce((sum, r) => sum + (Number(r.net_amount ?? r.amount ?? 0) || 0), 0)
 
     if (isLoading) {
         return <WalletSkeleton />
@@ -312,24 +315,24 @@ export default function InstructorWithdrawalsPage() {
                         </div>
                         <div className="flex flex-col gap-2 pt-2">
                             {balance.net <= 0 ? (
-                                <Button disabled className="w-full bg-white/20 text-white cursor-not-allowed font-bold gap-2">
+                                <Button disabled className="w-full bg-primary-foreground/15 text-primary-foreground cursor-not-allowed font-bold gap-2">
                                     <AlertCircle className="h-4 w-4" />
                                     {balance.net < 0 ? "الرصيد بالسالب (غير مؤهل للسحب)" : "لا يوجد رصيد متاح للسحب"}
                                 </Button>
                             ) : hasPending ? (
-                                <Button disabled className="w-full bg-white/20 text-white cursor-not-allowed font-bold gap-2">
+                                <Button disabled className="w-full bg-primary-foreground/15 text-primary-foreground cursor-not-allowed font-bold gap-2">
                                     <Clock className="h-4 w-4" />
                                     يوجد طلب سحب قيد المعالجة
                                 </Button>
                             ) : isWithinWeek ? (
-                                <Button disabled className="w-full bg-white/20 text-white cursor-not-allowed font-bold text-xs gap-1.5">
+                                <Button disabled className="w-full bg-primary-foreground/15 text-primary-foreground cursor-not-allowed font-bold gap-1.5">
                                     <Clock className="h-4 w-4" />
-                                    السحب القادم متاح بعد {remainingDays} {remainingDays === 1 ? 'يوم' : 'أيام'} ({nextEligibleDate})
+                                    السحب الجاي بعد {daysLabel(remainingDays)}
                                 </Button>
                             ) : (
                                 <Dialog open={showRequestModal} onOpenChange={setShowRequestModal}>
                                     <DialogTrigger asChild>
-                                        <Button className="w-full bg-white text-primary hover:bg-zinc-100 font-bold gap-2">
+                                        <Button className="h-11 w-full bg-primary-foreground text-primary hover:bg-primary-foreground/90 font-bold gap-2">
                                             <ArrowUpRight className="h-4 w-4" />
                                             طلب سحب الأرباح الآن
                                         </Button>
@@ -416,38 +419,23 @@ export default function InstructorWithdrawalsPage() {
                     </CardContent>
                 </Card>
 
-                <Card className="border-zinc-200/60 shadow-md">
-                    <CardHeader className="pb-2">
-                        <CardTitle className="text-sm font-bold text-muted-foreground flex items-center gap-2">
-                            <Clock className="h-4 w-4 text-orange-500" />
-                            حالة السحب الحالية
-                        </CardTitle>
-                    </CardHeader>
-                    <CardContent className="flex flex-col items-center justify-center h-[120px] text-center">
-                        {requests.length > 0 && requests[0].status === 'pending' ? (
-                            <div className="space-y-2">
-                                <div className="text-orange-600 font-bold animate-pulse flex items-center gap-1 justify-center">
-                                    <Clock className="h-4 w-4" /> قيد المراجعة
-                                </div>
-                                <p className="text-[10px] text-muted-foreground italic">يوجد طلب سحب بمبلغ {requests[0].net_amount} ج.م بانتظار الموافقة</p>
-                            </div>
-                        ) : (
-                            <div className="space-y-2">
-                                <CheckCircle2 className="h-8 w-8 text-green-500 mx-auto" />
-                                <p className="text-xs font-bold">لا توجد طلبات معلقة</p>
-                            </div>
-                        )}
-                    </CardContent>
-                </Card>
+                <NextWithdrawalCard
+                    pendingAmount={hasPending ? Number(sortedRequests.find(r => r.status === "pending")?.net_amount ?? 0) : null}
+                    remainingDays={isWithinWeek ? remainingDays : 0}
+                    nextDate={nextEligibleDate}
+                />
             </div>
-
             <Card className="border-zinc-200/60 shadow-md">
                 <CardHeader>
                     <CardTitle className="flex items-center gap-2">
                         <History className="h-5 w-5 text-primary" />
-                        سجل العمليات والطلبات
+                        سجل السحوبات
                     </CardTitle>
-                    <CardDescription>متابعة كافة طلبات السحب والحالات الخاصة بها</CardDescription>
+                    <CardDescription>
+                        {paidRequests.length > 0
+                            ? `استلمت ${paidTotal.toLocaleString("en-US")} ج.م على ${paidRequests.length === 1 ? "سحبة واحدة" : paidRequests.length === 2 ? "سحبتين" : `${paidRequests.length} سحوبات`}.`
+                            : "كل طلب سحب هتلاقيه هنا بتاريخه وحالته."}
+                    </CardDescription>
                 </CardHeader>
                 <CardContent>
                     <div className="rounded-xl border overflow-x-auto">
@@ -456,14 +444,15 @@ export default function InstructorWithdrawalsPage() {
                                 <tr>
                                     <th className="p-4 font-bold">التاريخ</th>
                                     <th className="p-4 font-bold">المبلغ</th>
+                                    <th className="p-4 font-bold">الاستلام</th>
                                     <th className="p-4 font-bold">الحالة</th>
                                     <th className="p-4 font-bold">الإجراءات</th>
                                 </tr>
                             </thead>
-                            <tbody className="divide-y text-zinc-600">
+                            <tbody className="divide-y text-muted-foreground">
                                 {requests.length === 0 ? (
                                     <tr>
-                                        <td colSpan={4} className="p-8 text-center text-muted-foreground italic">
+                                        <td colSpan={5} className="p-8 text-center text-muted-foreground italic">
                                             لا توجد طلبات سحب سابقة
                                         </td>
                                     </tr>
@@ -477,11 +466,13 @@ export default function InstructorWithdrawalsPage() {
                                                     day: 'numeric'
                                                 })}
                                             </td>
-                                            <td className="p-4 font-bold text-foreground whitespace-nowrap">{Number(req.net_amount ?? req.amount ?? 0).toLocaleString()} ج.م</td>
+                                            <td className="p-4 font-bold text-foreground whitespace-nowrap">{Number(req.net_amount ?? req.amount ?? 0).toLocaleString("en-US")} ج.م</td>
+                                            <td className="p-4 whitespace-nowrap">{req.payout?.method ? payoutLabel(req.payout.method) : "غير مسجل"}</td>
                                             <td className="p-4">
                                                 {req.status === 'pending' && <Badge className="bg-orange-500/10 text-orange-600 border-orange-200">قيد المراجعة</Badge>}
                                                 {req.status === 'paid' && <Badge className="bg-green-500/10 text-green-600 border-green-200">تم الدفع</Badge>}
                                                 {req.status === 'rejected' && <Badge variant="destructive">مرفوض</Badge>}
+                                                {req.status === 'rejected' && req.rejection_reason && <p className="mt-1.5 min-w-40 text-xs leading-relaxed">السبب: {req.rejection_reason}. المبلغ رجع لمحفظتك.</p>}
                                             </td>
                                             <td className="p-4 text-center">
                                                 {req.status === 'paid' && (

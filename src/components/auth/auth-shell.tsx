@@ -15,9 +15,9 @@ export function AuthShell({ title, subtitle, wide, children }: { title: string; 
                 <ThemeToggle />
             </header>
             <main className={cn("mx-auto my-auto grid w-full overflow-clip rounded-3xl border bg-card", wide ? "max-w-6xl lg:grid-cols-[1fr_1.5fr]" : "max-w-5xl lg:grid-cols-2")}>
-                <aside className="hidden bg-[#0f2f55] text-white lg:block">
+                <aside className="hidden bg-[#232326] text-white lg:block">
                     {/* Stays in view while the long signup form scrolls */}
-                    <div className="sticky top-0 h-full max-h-dvh min-h-[36rem] overflow-hidden bg-[linear-gradient(#081626,#0d2747_60%,#0f2f55)] p-10">
+                    <div className="sticky top-0 h-full max-h-dvh min-h-[36rem] overflow-hidden bg-[linear-gradient(#0b0b0c,#18181a_60%,#232326)] p-10">
                         <p className="relative z-10 text-3xl font-bold leading-snug">المدرس يشرح، والطالب يفهم، وولي الأمر يطمّن.</p>
                         <LighthouseArt className="absolute inset-x-0 bottom-0 h-[78%] max-h-[40rem] w-full" />
                     </div>

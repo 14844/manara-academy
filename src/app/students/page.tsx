@@ -25,16 +25,16 @@ export default function StudentsPage() {
             <Navbar />
             <main className="flex-1">
                 <section className="px-2 pt-4 sm:px-[2.5%] sm:pt-7">
-                    <div className="grid gap-8 rounded-3xl bg-[#12453a] px-5 py-10 text-white sm:px-10 sm:py-14 lg:min-h-[max(36rem,calc(100dvh-8.5rem))] lg:grid-cols-[1.1fr_1fr] lg:items-center lg:gap-14 lg:px-16">
+                    <div className="grid gap-8 rounded-3xl bg-[linear-gradient(#101011,#232326)] px-5 py-10 text-white sm:px-10 sm:py-14 lg:min-h-[max(36rem,calc(100dvh-8.5rem))] lg:grid-cols-[1.1fr_1fr] lg:items-center lg:gap-14 lg:px-16">
                         <div>
                             <h1 className="text-[2.6rem] font-bold leading-[1.25] text-balance sm:text-6xl sm:leading-[1.2] xl:text-7xl xl:leading-[1.2]">
                                 افهمها بإيدك قبل ما تحفظها
                             </h1>
-                            <p className="mt-5 max-w-xl text-lg leading-relaxed text-[#d6e9e0] sm:text-xl sm:leading-relaxed">
+                            <p className="mt-5 max-w-xl text-lg leading-relaxed text-white/80 sm:text-xl sm:leading-relaxed">
                                 شرح فيديو من مدرس انت اخترته، وامتحانات بتوريك غلطك فين، ومعامل 3D تجرب فيها بنفسك من موبايلك.
                             </p>
                             <div className="mt-7 flex flex-col gap-3 sm:flex-row">
-                                <Button size="lg" className="h-14 bg-[#f7e7a6] px-7 text-lg font-bold text-[#12352c] hover:bg-[#fff2bd]" asChild>
+                                <Button size="lg" className="h-14 bg-[#ffd27a] px-7 text-lg font-bold text-neutral-950 hover:bg-[#ffdf9e]" asChild>
                                     <Link href="/courses">شوف الكورسات</Link>
                                 </Button>
                                 <Button size="lg" variant="outline" className="h-14 border-white/35 bg-transparent px-7 text-lg font-semibold text-white hover:bg-white/15 hover:text-white dark:border-white/35 dark:bg-transparent dark:hover:bg-white/15" asChild>
@@ -43,7 +43,7 @@ export default function StudentsPage() {
                             </div>
                         </div>
                         <div>
-                            <p className="text-center text-sm font-semibold text-[#f7e7a6]">لِفّ الجزيء بإيدك</p>
+                            <p className="text-center text-sm font-semibold text-[#ffd27a]">لِفّ الجزيء بإيدك</p>
                             <MoleculeStage />
                         </div>
                     </div>
@@ -77,7 +77,7 @@ export default function StudentsPage() {
                         {virtualLabs.map((lab) => (
                             <li key={lab.id} className="border-b">
                                 <Link href={lab.id === "space" ? "/labs/space" : `/labs/${lab.id}`} className="group grid gap-x-8 gap-y-1 rounded-xl py-5 transition-colors hover:bg-muted/60 sm:px-4 md:grid-cols-[6rem_18rem_1fr_auto] md:items-center">
-                                    <span className="text-sm font-semibold text-emerald-700 dark:text-emerald-400">{SUBJECTS[lab.subject]}</span>
+                                    <span className="text-sm font-semibold text-muted-foreground">{SUBJECTS[lab.subject]}</span>
                                     <span className="text-lg font-bold leading-snug">{lab.title}</span>
                                     <span className="line-clamp-2 text-sm leading-relaxed text-muted-foreground">{lab.description}</span>
                                     <ArrowLeft className="hidden h-5 w-5 transition-transform motion-safe:group-hover:-translate-x-1 md:block" aria-hidden />
@@ -113,12 +113,12 @@ export default function StudentsPage() {
                 </section>
 
                 <section className="px-2 pb-10 sm:px-[2.5%]">
-                    <div className="rounded-3xl bg-[#f7e7a6] px-5 py-12 text-[#12352c] sm:px-12 sm:py-16 lg:flex lg:items-center lg:justify-between lg:gap-10">
+                    <div className="rounded-3xl bg-[linear-gradient(#101011,#232326)] px-5 py-12 text-white sm:px-12 sm:py-16 lg:flex lg:items-center lg:justify-between lg:gap-10">
                         <div>
                             <h2 className="text-3xl font-bold leading-snug sm:text-4xl">أول درس مستنيك</h2>
                             <p className="mt-2 max-w-xl text-lg leading-relaxed">اعمل حسابك مجاناً، وابدأ بالمعامل لحد ما تختار كورسك.</p>
                         </div>
-                        <Button size="lg" className="mt-7 h-14 w-full bg-[#12352c] px-8 text-lg font-bold text-white hover:bg-[#1c5145] sm:w-auto lg:mt-0" asChild>
+                        <Button size="lg" className="mt-7 h-14 w-full bg-[#ffd27a] px-8 text-lg font-bold text-neutral-950 hover:bg-[#ffdf9e] sm:w-auto lg:mt-0" asChild>
                             <Link href="/signup">اعمل حساب طالب</Link>
                         </Button>
                     </div>

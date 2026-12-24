@@ -15,22 +15,22 @@ export function EarningsCalculator() {
     const best = rows.reduce((a, b) => (b.net > a.net ? b : a))
 
     return (
-        <div className="grid gap-8 rounded-3xl bg-[#0b2038] p-5 text-white sm:p-8 lg:grid-cols-2 lg:gap-14 lg:p-12">
+        <div className="grid gap-8 rounded-3xl bg-neutral-900 p-5 text-white sm:p-8 lg:grid-cols-2 lg:gap-14 lg:p-12">
             <div className="flex flex-col justify-center gap-8">
                 <Slider label="سعر الكورس" value={price} unit="ج.م" min={50} max={1000} step={10} onChange={setPrice} />
                 <Slider label="طلاب بيشتركوا في الشهر" value={sales} unit="طالب" min={5} max={500} step={5} onChange={setSales} />
             </div>
             <div>
-                <p className="text-sm text-[#b9cbe0]">صافي ربحك في الشهر على باقة {best.plan.name}</p>
+                <p className="text-sm text-white/70">صافي ربحك في الشهر على باقة {best.plan.name}</p>
                 <p className="mt-1 text-5xl font-bold tabular-nums text-[#ffd27a] sm:text-6xl" aria-live="polite">
                     {egp(best.net)} <span className="text-xl font-semibold">ج.م</span>
                 </p>
                 <ul className="mt-6 divide-y divide-white/10 border-t border-white/10">
                     {rows.map(({ plan, net }) => (
-                        <li key={plan.id} className={cn("flex items-center justify-between gap-4 py-3", plan.id === best.plan.id ? "text-white" : "text-[#b9cbe0]")}>
+                        <li key={plan.id} className={cn("flex items-center justify-between gap-4 py-3", plan.id === best.plan.id ? "text-white" : "text-white/70")}>
                             <span>
                                 <span className="font-semibold">{plan.name}</span>
-                                <span className="block text-xs text-[#9fb4cc]">
+                                <span className="block text-xs text-white/60">
                                     عمولة {formatRate(plan.commissionRate)}
                                     {plan.monthlyPrice > 0 ? ` + ${egp(plan.monthlyPrice)} ج.م في الشهر` : " ومن غير اشتراك"}
                                 </span>
@@ -50,7 +50,7 @@ function Slider({ label, value, unit, onChange, ...range }: { label: string; val
             <span className="flex items-baseline justify-between gap-3">
                 <span className="font-semibold">{label}</span>
                 <span className="text-2xl font-bold tabular-nums">
-                    {value.toLocaleString("en-US")} <span className="text-sm font-medium text-[#b9cbe0]">{unit}</span>
+                    {value.toLocaleString("en-US")} <span className="text-sm font-medium text-white/70">{unit}</span>
                 </span>
             </span>
             <input
