@@ -100,7 +100,7 @@ export function UpgradeNudge({ whatIf, periodLabel, periodDays, hasActivity, cla
             ) {
                 message = `رقّي لـ${next.name}: عمولة ${formatRate(next.commissionRate)} وكوبونات وظهور مميز`
             } else if (next.access.autoParentReports && !current.access.autoParentReports) {
-                message = `رقّي لـ${next.name}: عمولة ${formatRate(next.commissionRate)} وتقارير تلقائية`
+                message = `رقّي لـ${next.name}: عمولة ${formatRate(next.commissionRate)} ورسالة أسبوعية جاهزة لأولياء الأمور`
             }
         }
     }

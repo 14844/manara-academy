@@ -46,6 +46,7 @@ import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { AnalyticsSkeleton } from "@/components/skeletons"
 import { dateMs, formatDateTime } from "@/lib/utils"
+import { averageProgress, courseProgress } from "@/lib/course-progress"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog"
 
 export default function StudentProfilePage() {
@@ -206,6 +207,7 @@ export default function StudentProfilePage() {
             setEnrollments(enrollmentsSnap.docs.filter(doc => coursesMap.has(doc.data().course_id)).map(doc => ({
                 id: doc.id,
                 ...doc.data(),
+                ...(({ done, total, percent }) => ({ done, total, progress: percent }))(courseProgress(coursesMap.get(doc.data().course_id), doc.data().completed_lessons)),
                 courseTitle: coursesMap.get(doc.data().course_id)?.title || "كورس غير معروف"
             })))
 
@@ -314,9 +316,7 @@ export default function StudentProfilePage() {
 
     const stats = {
         totalCourses: enrollments.length,
-        avgProgress: enrollments.length > 0
-            ? Math.round(enrollments.reduce((acc, curr) => acc + (curr.progress || 0), 0) / enrollments.length)
-            : 0,
+        avgProgress: averageProgress(enrollments, (id) => instructorCourses.get(id)),
         avgScore: submissions.length > 0
             ? Math.round(submissions.reduce((acc, curr) => acc + (curr.score || 0), 0) / submissions.length)
             : 0,
@@ -470,14 +470,14 @@ export default function StudentProfilePage() {
                                                 <div className="space-y-2">
                                                     <div className="flex justify-between text-xs font-bold px-1">
                                                         <span>نسبة الإنجاز</span>
-                                                        <span>{enr.progress || 0}%</span>
+                                                        <span>{enr.progress}%</span>
                                                     </div>
-                                                    <Progress value={enr.progress || 0} className="h-2.5" />
+                                                    <Progress value={enr.progress} className="h-2.5" />
                                                 </div>
                                                 <div className="flex items-center gap-4 text-xs text-muted-foreground font-bold">
                                                     <span className="flex items-center gap-1.5 bg-muted/50 px-3 py-1 rounded-full">
                                                         <CheckCircle2 className="h-3.5 w-3.5" />
-                                                        {enr.completed_lessons?.length || 0} محاضرة
+                                                        خلّص {enr.done} من {enr.total}
                                                     </span>
                                                     <span className="flex items-center gap-1.5 bg-muted/50 px-3 py-1 rounded-full">
                                                         <Calendar className="h-3.5 w-3.5" />

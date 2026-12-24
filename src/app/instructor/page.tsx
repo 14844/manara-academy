@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from "react"
 import { auth, db } from "@/lib/firebase/config"
+import { averageProgress } from "@/lib/course-progress"
 import { collection, query, where, getDocs } from "firebase/firestore"
 import { onAuthStateChanged } from "firebase/auth"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -75,9 +76,7 @@ export default function InstructorDashboard() {
 
                         setStats({
                             totalStudents: allEnrollments.length,
-                            avgCompletion: allEnrollments.length > 0
-                                ? Math.round(allEnrollments.reduce((acc, e) => acc + (e.progress || 0), 0) / allEnrollments.length)
-                                : 0
+                            avgCompletion: averageProgress(allEnrollments, (id) => instructorCourses.find((c) => c.id === id))
                         })
 
                         // 3. Set Recent Enrollments

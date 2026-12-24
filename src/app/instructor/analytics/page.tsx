@@ -20,6 +20,7 @@ import {
     CheckCircle
 } from "lucide-react"
 import { Progress } from "@/components/ui/progress"
+import { averageProgress } from "@/lib/course-progress"
 import { Badge } from "@/components/ui/badge"
 import { useRef } from "react"
 import { Button } from "@/components/ui/button"
@@ -96,9 +97,7 @@ export default function InstructorAnalyticsPage() {
                 const courseEnrollments = enrollments.filter(e => e.course_id === c.id)
                 const enrollmentCount = courseEnrollments.length
                 const courseRevenue = courseEnrollments.reduce((acc, e: any) => acc + (Number(e.paid_amount) || 0), 0)
-                const avgProg = enrollmentCount > 0
-                    ? Math.round(courseEnrollments.reduce((acc, e) => acc + (e.progress || 0), 0) / enrollmentCount)
-                    : 0
+                const avgProg = averageProgress(courseEnrollments, () => c)
                 return {
                     title: c.title,
                     students: enrollmentCount,
@@ -113,9 +112,7 @@ export default function InstructorAnalyticsPage() {
                 totalRevenue: grossRevenue,
                 platformCommission: totalCommission,
                 netRevenue: totalNet,
-                avgCompletion: enrollments.length > 0
-                    ? Math.round(enrollments.reduce((acc, e: any) => acc + (e.progress || 0), 0) / enrollments.length)
-                    : 0,
+                avgCompletion: averageProgress(enrollments, (id) => courses.find((c: any) => c.id === id)),
                 topCourse: breakdown[0]?.title || "لا يوجد بعد",
                 monthlyGrowth: 12
             })

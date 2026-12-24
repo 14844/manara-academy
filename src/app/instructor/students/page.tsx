@@ -23,6 +23,7 @@ import {
 import { toast } from "sonner"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog"
 import { TablePageSkeleton } from "@/components/skeletons"
+import { averageProgress } from "@/lib/course-progress"
 
 export default function InstructorStudentsPage() {
     const router = useRouter()
@@ -141,6 +142,7 @@ export default function InstructorStudentsPage() {
 
                 return {
                     ...studentGroups[sid],
+                    avgProgress: averageProgress(studentGroups[sid].enrollments, (id) => coursesMap.get(id)),
                     email: pData.email || studentGroups[sid].enrollments[0]?.student_email || "غير متوفر",
                     phone: pData.phone || studentGroups[sid].enrollments[0]?.student_phone || "غير متوفر",
                     parentPhone: pData.parent_phone || pData.parentPhone || "غير متوفر",
@@ -264,12 +266,12 @@ export default function InstructorStudentsPage() {
                                     <div className="space-y-1.5">
                                         <div className="flex justify-between text-[10px] font-bold">
                                             <span>متوسط التقدم</span>
-                                            <span>{Math.round(student.enrollments.reduce((acc: number, curr: any) => acc + (curr.progress || 0), 0) / student.enrollments.length)}%</span>
+                                            <span>{student.avgProgress}%</span>
                                         </div>
                                         <div className="h-1.5 w-full bg-muted rounded-full overflow-hidden">
                                             <div
                                                 className="h-full bg-primary"
-                                                style={{ width: `${Math.round(student.enrollments.reduce((acc: number, curr: any) => acc + (curr.progress || 0), 0) / student.enrollments.length)}%` }}
+                                                style={{ width: `${student.avgProgress}%` }}
                                             />
                                         </div>
                                     </div>

@@ -22,7 +22,7 @@ export interface InstructorPlanResponse {
 export const PLAN_FEATURES: { key: PlanFeature; label: string }[] = [
     { key: "coupons", label: "كوبونات خصم لكورساتك" },
     { key: "featuredListing", label: "كورساتك تظهر في الأول بعلامة مميز" },
-    { key: "autoParentReports", label: "تقارير أولياء أمور تلقائية كل أسبوع" },
+    { key: "autoParentReports", label: "رسالة أسبوعية جاهزة لكل ولي أمر" },
 ]
 
 export type CouponSourceValue = "instructor" | "platform" | null

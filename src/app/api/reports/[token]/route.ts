@@ -1,82 +1,51 @@
-import { NextResponse } from "next/server";
-import { adminDb } from "@/lib/firebase/admin";
-import { checkRateLimitAsync, getClientIp } from "@/lib/rate-limiter";
+import { NextResponse } from "next/server"
+import { adminDb } from "@/lib/firebase/admin"
+import { checkRateLimitAsync, getClientIp } from "@/lib/rate-limiter"
+import { buildParentReport, isFollowable } from "@/lib/parent-report"
 
-export async function GET(
-    request: Request,
-    { params }: { params: Promise<{ token: string }> }
-) {
+export const dynamic = "force-dynamic"
+
+const HEADERS = { "Cache-Control": "private, no-store", "X-Robots-Tag": "noindex, nofollow" }
+const reply = (body: any, status = 200) => NextResponse.json(body, { status, headers: HEADERS })
+
+/**
+ * GET /api/reports/{token} — the live page behind a parent's permanent link (no account needed).
+ * Shows one student with ONE teacher only, and display fields only: no ids, phones, emails or answers.
+ * Stops working when the teacher changes the link or removes the student.
+ */
+export async function GET(request: Request, { params }: { params: Promise<{ token: string }> }) {
     try {
-        const { token } = await params;
-
-        // 1. Validate token format (strictly require >= 32 characters, alphanumeric and dashes)
-        if (!token || typeof token !== "string" || token.length < 32 || !/^[a-zA-Z0-9_-]+$/.test(token)) {
-            return NextResponse.json({ error: "Invalid report token format" }, { status: 400 });
+        const { token } = await params
+        if (!/^[a-f0-9]{64}$/.test(token || "")) return reply({ error: "اللينك مش صحيح" }, 404)
+        if (!(await checkRateLimitAsync(`parent_report_${getClientIp(request)}`, 30, 60)).success) {
+            return reply({ error: "طلبات كتير، استنى دقيقة" }, 429)
         }
 
-        // 2. Rate limit by client IP
-        const clientIp = getClientIp(request);
-        const rateCheck = await checkRateLimitAsync(`parent_report_${clientIp}`, 30, 60);
-        if (!rateCheck.success) {
-            return NextResponse.json(
-                { error: "Too many requests. Please try again later." },
-                { status: 429 }
-            );
-        }
+        const linkSnap = await adminDb.collection("parent_links").where("token", "==", token).limit(1).get()
+        const link = linkSnap.docs[0]?.data()
+        if (!link) return reply({ error: "اللينك مش صحيح" }, 404)
 
-        const docRef = adminDb.collection("parent_reports").doc(token);
-        const docSnap = await docRef.get();
+        const mine = (name: string) => adminDb.collection(name).where("instructor_id", "==", link.instructor_id).where("student_id", "==", link.student_id).get()
+        const [enrSnap, subSnap, student, teacher] = await Promise.all([
+            mine("enrollments"),
+            mine("submissions"),
+            adminDb.doc(`profiles/${link.student_id}`).get(),
+            adminDb.doc(`profiles/${link.instructor_id}`).get(),
+        ])
+        const enrollments = enrSnap.docs.map((d) => d.data()).filter((e) => e.course_id && isFollowable(e))
+        if (enrollments.length === 0) return reply({ error: "المتابعة متوقفة" }, 404)
 
-        if (!docSnap.exists) {
-            return NextResponse.json({ error: "Report not found" }, { status: 404 });
-        }
+        const courseDocs = await adminDb.getAll(...[...new Set(enrollments.map((e) => String(e.course_id)))].map((id) => adminDb.doc(`courses/${id}`)))
+        const courses = new Map(courseDocs.filter((c) => c.exists).map((c) => [c.id, c.data()]))
 
-        const data = docSnap.data() || {};
-
-        // 3. Always enforce token expiration (default to 30 days max if not explicitly provided)
-        const now = Date.now();
-        const expiresAtTime = data.expires_at ? new Date(data.expires_at).getTime() : 0;
-        const createdAtTime = data.created_at ? new Date(data.created_at).getTime() : now;
-        const maxLifetime = 30 * 24 * 60 * 60 * 1000; // 30 days
-
-        if (expiresAtTime > 0) {
-            if (now > expiresAtTime) {
-                return NextResponse.json({ error: "انتهت صلاحية رابط هذا التقرير" }, { status: 410 });
-            }
-        } else if (now - createdAtTime > maxLifetime) {
-            return NextResponse.json({ error: "انتهت صلاحية رابط هذا التقرير" }, { status: 410 });
-        }
-
-        // 4. Return DISPLAY FIELDS ONLY (no sensitive UIDs, phone numbers, or internal metadata)
-        const safeReportData = {
-            student_name: data.student_name || "طالب",
-            student_avatar: data.student_avatar || null,
-            course_title: data.course_title || "كورس تعليمي",
-            instructor_name: data.instructor_name || "المعلم",
-            stats: {
-                attendance_rate: data.stats?.attendance_rate || 0,
-                completed_lessons_count: data.stats?.completed_lessons_count || 0,
-                total_lessons_count: data.stats?.total_lessons_count || 0,
-                last_accessed: data.stats?.last_accessed || null,
-                progress: data.stats?.progress || 0,
-                average_score: data.stats?.average_score || 0,
-            },
-            exams: Array.isArray(data.exams)
-                ? data.exams.map((exam: any) => ({
-                      title: exam.title || "اختبار",
-                      score: exam.score ?? 0,
-                      total_questions: exam.total_questions ?? 0,
-                      submitted_at: exam.submitted_at || null,
-                  }))
-                : [],
-            manual_note: data.manual_note || "",
-            created_at: data.created_at || new Date().toISOString(),
-            expires_at: data.expires_at || new Date(createdAtTime + maxLifetime).toISOString(),
-        };
-
-        return NextResponse.json(safeReportData);
-    } catch (error: any) {
-        console.error("Error in parent reports API:", error);
-        return NextResponse.json({ error: "Internal server error" }, { status: 500 });
+        return reply({
+            student_name: student.data()?.full_name || enrollments[0].student_name || "الطالب",
+            instructor_name: teacher.data()?.full_name || "المدرس",
+            note: link.note || "",
+            ...buildParentReport(enrollments, courses, subSnap.docs.map((d) => d.data())),
+        })
+    } catch (error) {
+        console.error("Parent report error:", error)
+        return reply({ error: "حصل خطأ" }, 500)
     }
 }

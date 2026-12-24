@@ -6,6 +6,7 @@ import { Navbar } from "@/components/navbar"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Progress } from "@/components/ui/progress"
+import { courseProgress } from "@/lib/course-progress"
 import {
     PlayCircle,
     CheckCircle2,
@@ -51,11 +52,11 @@ export default function LearnPage() {
     const [currentLesson, setCurrentLesson] = useState<any>(null)
     const [isLoading, setIsLoading] = useState(true)
     const [user, setUser] = useState<any>(null)
-    const [progress, setProgress] = useState(0)
     const [submissions, setSubmissions] = useState<any[]>([])
     // several attempts can exist (teacher-granted retakes): the student sees the latest one
     const latestSubmission = (lessonId: string) => submissions.filter((s) => String(s.lesson_id) === String(lessonId)).sort((a, b) => (b.attempt || 1) - (a.attempt || 1))[0] || null
     const [completedLessons, setCompletedLessons] = useState<string[]>([])
+    const progress = courseProgress(course, completedLessons).percent
     const [profile, setProfile] = useState<any>(null)
     const [isCheckingRestrictions, setIsCheckingRestrictions] = useState(true)
     const [isSidebarHidden, setIsSidebarHidden] = useState(false)
@@ -138,11 +139,9 @@ export default function LearnPage() {
 
                 if (enrollmentSnap.exists()) {
                     const enrollmentData = enrollmentSnap.data()
-                    setProgress(enrollmentData.progress || 0)
                     setCompletedLessons(enrollmentData.completed_lessons || [])
                 } else {
                     // Preview mode (admin or instructor owner)
-                    setProgress(0)
                     setCompletedLessons([])
                 }
 
@@ -248,7 +247,6 @@ export default function LearnPage() {
 
             const data = await res.json()
             setCompletedLessons(data.completed_lessons || [...completedLessons, lessonId])
-            setProgress(data.progress ?? progress)
             toast.success("تم إكمال الدرس وتحديث التقدم! 🎉")
         } catch (error: any) {
             console.error("Update progress error:", error)

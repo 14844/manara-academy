@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { adminDb } from "@/lib/firebase/admin";
 import { getServerAuth, logRouteFailure } from "@/lib/server-auth";
 import { checkRateLimitAsync, getClientIp } from "@/lib/rate-limiter";
+import { courseLessons, courseProgress } from "@/lib/course-progress";
 
 export async function POST(request: Request) {
     try {
@@ -26,7 +27,7 @@ export async function POST(request: Request) {
             return NextResponse.json({ error: "Invalid parameters" }, { status: 400 });
         }
 
-        // Fetch course document to verify lesson and get total lessons
+        // Fetch course document to verify the lesson
         const courseRef = adminDb.collection("courses").doc(courseId);
         const courseSnap = await courseRef.get();
         if (!courseSnap.exists) {
@@ -34,11 +35,8 @@ export async function POST(request: Request) {
         }
 
         const courseData = courseSnap.data() || {};
-        const modules = courseData.modules || [];
-        const allLessons: any[] = modules.flatMap((m: any) => m.lessons || []);
-        const totalLessons = allLessons.length || 1;
 
-        const lessonExists = allLessons.some((l: any) => l.id?.toString() === lessonId.toString());
+        const lessonExists = courseLessons(courseData).some((l: any) => l.id?.toString() === lessonId.toString());
         if (!lessonExists) {
             return NextResponse.json({ error: "Lesson does not belong to course" }, { status: 400 });
         }
@@ -60,21 +58,26 @@ export async function POST(request: Request) {
                 throw new Error("FORBIDDEN");
             }
 
-            const existingCompleted: string[] = enrData.completed_lessons || [];
-            if (!existingCompleted.includes(lessonId)) {
+            const existingCompleted: string[] = (enrData.completed_lessons || []).map(String);
+            const now = new Date().toISOString();
+            const isNew = !existingCompleted.includes(lessonId);
+            if (isNew) {
                 newCompleted = [...existingCompleted, lessonId];
             } else {
                 newCompleted = existingCompleted;
             }
 
-            newProgress = Math.min(100, Math.round((newCompleted.length / totalLessons) * 100));
+            newProgress = courseProgress(courseData, newCompleted).percent;
 
             t.update(enrollmentRef, {
                 completed_lessons: newCompleted,
                 progress: newProgress,
                 last_lesson_id: lessonId,
-                last_accessed_lesson: lessonId, last_accessed: new Date().toISOString(),
-                updated_at: new Date().toISOString(),
+                last_accessed_lesson: lessonId,
+                last_accessed: now,
+                // when each lesson was finished: feeds the parents' daily page
+                ...(isNew ? { completed_at: { ...(enrData.completed_at || {}), [lessonId]: now } } : {}),
+                updated_at: now,
             });
         });
 

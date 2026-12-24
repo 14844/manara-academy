@@ -3,7 +3,7 @@
  *
  *   البداية (starter): every instructor starts here. Platform takes 15%.
  *   المحترف (pro):     platform takes 10%. + discount coupons for own courses + featured listing (courses shown first with a badge).
- *   النخبة (elite):    platform takes 5%.  + everything in pro + automatic weekly parent reports.
+ *   النخبة (elite):    platform takes 5%.  + everything in pro + a ready weekly WhatsApp summary for every parent.
  * Plans gate INSTRUCTOR features only. Students (incl. virtual labs) are never gated by plan.
  *
  * Higher plans are paid monthly (monthlyPrice) — the goal is to move instructors up.
@@ -63,11 +63,11 @@ export const PLANS: Record<PlanId, Plan> = {
     center: {
         id: "center",
         name: "النخبة",
-        tagline: "أقل عمولة وكل شيء تلقائي",
+        tagline: "أقل عمولة ومتابعة أسبوعية لأولياء الأمور",
         monthlyPrice: 1499,
         commissionRate: 0.05,
         access: { coupons: true, featuredListing: true, autoParentReports: true },
-        features: ["عمولة 5%", "كل مميزات المحترف", "تقارير ولي الأمر تلقائي"],
+        features: ["عمولة 5%", "كل مميزات المحترف", "رسالة أسبوعية جاهزة لولي الأمر"],
     },
 }
 

@@ -2,6 +2,7 @@
 
 import { Navbar } from "@/components/navbar"
 import { Progress } from "@/components/ui/progress"
+import { courseProgress } from "@/lib/course-progress"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { BookOpen, Trophy, Clock, PlayCircle, Settings, UserCircle, Wallet, Search } from "lucide-react"
@@ -55,7 +56,7 @@ export default function StudentDashboard() {
                         if (courseSnap.exists()) {
                             return {
                                 ...courseSnap.data(),
-                                progress: enrollmentData.progress || 0,
+                                progress: courseProgress(courseSnap.data(), enrollmentData.completed_lessons).percent,
                                 last_accessed: enrollmentData.last_accessed
                             }
                         }
