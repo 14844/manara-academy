@@ -14,17 +14,17 @@ function Frame({ className, label, children }: { className?: string; label: stri
 export function VideoPreview({ question = false }: { question?: boolean }) {
     return (
         <Frame label={question ? "درس فيديو واقف على سؤال للطالب" : "درس فيديو عليه كود الطالب وإيميله"}>
-            <div className="relative aspect-[4/3] bg-[#f4f4f5] text-neutral-900 sm:aspect-video">
+            <div className="relative aspect-[4/3] bg-[#f4f1e6] text-[#1e2b38] sm:aspect-video">
                 <div className="absolute inset-0 p-5 sm:p-8">
                     <p className="text-lg font-bold sm:text-2xl">قانون نيوتن الثاني</p>
                     <p dir="ltr" className="mt-1 text-right font-serif text-3xl italic sm:text-5xl">F = m a</p>
                 </div>
                 <svg viewBox="0 0 400 225" className="absolute inset-0 h-full w-full" aria-hidden="true">
-                    <path d="M30 172h340" stroke="#18181b" strokeWidth="2.500" />
-                    <path d="M118 112h74v60h-74z" fill="#d4d4d8" stroke="#18181b" strokeWidth="2.500" />
-                    <path d="M192 142h78m-13-9 14 9-14 9" fill="none" stroke="#b8740a" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" />
-                    <text x="155" y="148" textAnchor="middle" fontSize="16" fontWeight="700" fill="#18181b">m</text>
-                    <text x="286" y="148" fontSize="18" fontWeight="700" fill="#b8740a">F</text>
+                    <path d="M30 172h340" stroke="#1e2b38" strokeWidth="2.500" />
+                    <path d="M118 112h74v60h-74z" fill="#cfe0ee" stroke="#1e2b38" strokeWidth="2.500" />
+                    <path d="M192 142h78m-13-9 14 9-14 9" fill="none" stroke="#d4483f" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" />
+                    <text x="155" y="148" textAnchor="middle" fontSize="16" fontWeight="700" fill="#1e2b38">m</text>
+                    <text x="286" y="148" fontSize="18" fontWeight="700" fill="#d4483f">F</text>
                 </svg>
                 {!question && (
                     <span dir="ltr" className="landing-watermark absolute rounded-md bg-black/45 px-2.5 py-1 text-[11px] font-medium text-white sm:text-sm">
@@ -37,8 +37,8 @@ export function VideoPreview({ question = false }: { question?: boolean }) {
                             <p className="text-sm font-bold sm:text-base">لو القوة زادت للضعف والكتلة ثابتة، العجلة:</p>
                             <div className="mt-3 grid grid-cols-2 gap-2 text-sm">
                                 <span className="rounded-xl border px-3 py-2">تقل للنص</span>
-                                <span className="flex items-center justify-between rounded-xl border border-foreground bg-foreground/5 px-3 py-2 font-semibold">
-                                    تزيد للضعف <Check className="h-4 w-4" />
+                                <span className="flex items-center justify-between rounded-xl border border-emerald-600 bg-emerald-600/10 px-3 py-2 font-semibold">
+                                    تزيد للضعف <Check className="h-4 w-4 text-emerald-600" />
                                 </span>
                             </div>
                         </div>
@@ -72,11 +72,11 @@ export function ExamPreview({ grading = false }: { grading?: boolean }) {
                 </p>
             </div>
             <div className="mt-3 flex items-stretch gap-3">
-                <div className="relative h-24 w-32 shrink-0 overflow-hidden rounded-2xl bg-[#fafafa]">
+                <div className="relative h-24 w-32 shrink-0 overflow-hidden rounded-2xl bg-[#fbf8ec]">
                     <svg viewBox="0 0 128 96" className="h-full w-full" aria-hidden="true">
-                        {[20, 36, 52, 68, 84].map((y) => <path key={y} d={`M0 ${y}h128`} stroke="#d4d4d8" />)}
-                        <path d="M18 0v96" stroke="#a1a1aa" />
-                        <path d="M28 31q8-12 14 0t14 0 12-2 14 0M28 47q10-10 18 0t20 0 18 0 22-1M28 63q8-10 16 0t18 0" fill="none" stroke="#27272a" strokeWidth="2.200" strokeLinecap="round" />
+                        {[20, 36, 52, 68, 84].map((y) => <path key={y} d={`M0 ${y}h128`} stroke="#bcd0e2" />)}
+                        <path d="M18 0v96" stroke="#e5a19a" />
+                        <path d="M28 31q8-12 14 0t14 0 12-2 14 0M28 47q10-10 18 0t20 0 18 0 22-1M28 63q8-10 16 0t18 0" fill="none" stroke="#25446b" strokeWidth="2.200" strokeLinecap="round" />
                     </svg>
                 </div>
                 {grading ? (
@@ -102,7 +102,7 @@ const BARS: [string, number][] = [["امتحان الوحدة الأولى", 72]
 
 export function ReportPreview() {
     return (
-        <Frame label="تقرير مستوى طالب مفتوح على موبايل ولي الأمر" className="mx-auto w-full max-w-72 rounded-[2.25rem] border-[7px] border-neutral-800 p-5">
+        <Frame label="تقرير مستوى طالب مفتوح على موبايل ولي الأمر" className="mx-auto w-full max-w-72 rounded-[2.25rem] border-[7px] border-[#16202c] p-5">
             <p className="text-xs text-muted-foreground">تقرير مثال</p>
             <p className="mt-1 text-lg font-bold">أحمد، فيزياء 3 ثانوي</p>
             <p className="mt-4 text-5xl font-bold tabular-nums">83%</p>
@@ -112,7 +112,7 @@ export function ReportPreview() {
                     <li key={name} className="text-sm">
                         <span className="flex justify-between gap-2"><span>{name}</span><span className="font-semibold tabular-nums">{v}%</span></span>
                         <span className="mt-1 block h-2 rounded-full bg-muted">
-                            <span className="block h-full rounded-full bg-foreground" style={{ width: `${v}%` }} />
+                            <span className="block h-full rounded-full bg-emerald-600" style={{ width: `${v}%` }} />
                         </span>
                     </li>
                 ))}

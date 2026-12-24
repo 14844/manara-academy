@@ -3,7 +3,6 @@
 import { useEffect, useRef } from "react"
 import * as THREE from "three"
 
-// Black, white and grey like the platform. The lamp is the only colour in the scene.
 const LAMP = 0xffd27a
 
 /** Height of the sea at a point — shared by the water mesh and the boats so they ride the same waves. */
@@ -50,13 +49,13 @@ export default function LighthouseScene({ onReady }: { onReady?: () => void }) {
         }
         const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches
         const scene = new THREE.Scene()
-        scene.fog = new THREE.Fog(0x1b1b1e, 30, 62)
+        scene.fog = new THREE.Fog(0x0d2747, 30, 62)
         const camera = new THREE.PerspectiveCamera(35, 1, 0.1, 100)
         el.appendChild(renderer.domElement)
         renderer.domElement.style.display = "block"
 
-        scene.add(new THREE.HemisphereLight(0xffffff, 0x2a2a2d, 1.5))
-        const moon = new THREE.DirectionalLight(0xffffff, 2.2)
+        scene.add(new THREE.HemisphereLight(0xb4d0ff, 0x1a3350, 1.6))
+        const moon = new THREE.DirectionalLight(0xe0eaff, 2.2)
         moon.position.set(6, 9, 10)
         scene.add(moon)
 
@@ -64,12 +63,12 @@ export default function LighthouseScene({ onReady }: { onReady?: () => void }) {
         const seaGeo = new THREE.PlaneGeometry(90, 60, 72, 48)
         seaGeo.rotateX(-Math.PI / 2)
         const seaPos = seaGeo.attributes.position as THREE.BufferAttribute
-        const sea = new THREE.Mesh(seaGeo, new THREE.MeshStandardMaterial({ color: 0x2b2b2f, roughness: 0.5, metalness: 0.15, flatShading: true }))
+        const sea = new THREE.Mesh(seaGeo, new THREE.MeshStandardMaterial({ color: 0x174a7a, roughness: 0.5, metalness: 0.15, flatShading: true }))
         sea.position.z = -12
         scene.add(sea)
 
         // Rock
-        const stone = new THREE.MeshStandardMaterial({ color: 0x5c5c61, roughness: 1, flatShading: true })
+        const stone = new THREE.MeshStandardMaterial({ color: 0x4b5b70, roughness: 1, flatShading: true })
         for (const [x, y, z, s, h] of [[0, 0, 0, 2, 0.5], [-1.5, -0.1, 0.7, 1.1, 0.6], [1.5, -0.1, 0.5, 1.2, 0.5], [0.4, -0.2, 1.5, 1, 0.5]]) {
             const m = new THREE.Mesh(new THREE.IcosahedronGeometry(s, 1), stone)
             m.position.set(x, y, z)
@@ -78,10 +77,10 @@ export default function LighthouseScene({ onReady }: { onReady?: () => void }) {
             scene.add(m)
         }
 
-        // Tower: five bands, white and charcoal
-        const white = new THREE.MeshStandardMaterial({ color: 0xf5f5f5, roughness: 0.75 })
-        const coal = new THREE.MeshStandardMaterial({ color: 0x36363b, roughness: 0.7 })
-        const dark = new THREE.MeshStandardMaterial({ color: 0x1a1a1d, roughness: 0.6, metalness: 0.3 })
+        // Tower: five bands, white and red
+        const white = new THREE.MeshStandardMaterial({ color: 0xf3f1ea, roughness: 0.75 })
+        const red = new THREE.MeshStandardMaterial({ color: 0xd4483f, roughness: 0.7 })
+        const dark = new THREE.MeshStandardMaterial({ color: 0x1d2c40, roughness: 0.6, metalness: 0.3 })
         const glow = new THREE.MeshBasicMaterial({ color: LAMP })
         const add = (g: THREE.BufferGeometry, m: THREE.Material, y: number, x = 0, z = 0) => {
             const mesh = new THREE.Mesh(g, m)
@@ -90,7 +89,7 @@ export default function LighthouseScene({ onReady }: { onReady?: () => void }) {
             return mesh
         }
         const base = 0.7, bandH = 0.92, at = (k: number) => 1.02 - k * 0.075
-        for (let i = 0; i < 5; i++) add(new THREE.CylinderGeometry(at(i + 1), at(i), bandH, 40), i % 2 ? coal : white, base + bandH * (i + 0.5))
+        for (let i = 0; i < 5; i++) add(new THREE.CylinderGeometry(at(i + 1), at(i), bandH, 40), i % 2 ? red : white, base + bandH * (i + 0.5))
         const top = base + bandH * 5
         add(new THREE.BoxGeometry(0.5, 0.85, 0.2), dark, base + 0.42, 0, 0.95)
         for (const k of [1.7, 3.55]) add(new THREE.BoxGeometry(0.2, 0.34, 0.12), glow, base + bandH * k, 0, at(k) - 0.03)
@@ -105,7 +104,7 @@ export default function LighthouseScene({ onReady }: { onReady?: () => void }) {
         const lampY = top + 0.68
         add(new THREE.CylinderGeometry(0.5, 0.5, 0.92, 24, 1, true), new THREE.MeshBasicMaterial({ color: 0xffe9bd, transparent: true, opacity: 0.35, side: THREE.DoubleSide, depthWrite: false }), lampY)
         add(new THREE.SphereGeometry(0.27, 20, 14), glow, lampY)
-        add(new THREE.ConeGeometry(0.74, 0.72, 40), coal, lampY + 0.8)
+        add(new THREE.ConeGeometry(0.74, 0.72, 40), red, lampY + 0.8)
         add(new THREE.SphereGeometry(0.09, 12, 8), dark, lampY + 1.2)
         const lampLight = new THREE.PointLight(LAMP, 14, 14, 1.4)
         lampLight.position.set(0, lampY, 1.1)
@@ -134,7 +133,7 @@ export default function LighthouseScene({ onReady }: { onReady?: () => void }) {
 
         // Boats
         const boatGeo = paperBoat()
-        const paper = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, side: THREE.DoubleSide, flatShading: true, emissive: 0x4a4a4d, emissiveIntensity: 0.6 })
+        const paper = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, side: THREE.DoubleSide, flatShading: true, emissive: 0x31465f, emissiveIntensity: 0.6 })
         const boats = BOATS.map(([r, a, s, sp]) => {
             const mesh = new THREE.Mesh(boatGeo, paper)
             mesh.scale.setScalar(s)
@@ -147,7 +146,7 @@ export default function LighthouseScene({ onReady }: { onReady?: () => void }) {
         for (let i = 0; i < 260; i++) stars.set([(Math.random() - 0.5) * 90, 3 + Math.random() * 28, -34], i * 3)
         const starGeo = new THREE.BufferGeometry()
         starGeo.setAttribute("position", new THREE.BufferAttribute(stars, 3))
-        scene.add(new THREE.Points(starGeo, new THREE.PointsMaterial({ color: 0xffffff, size: 0.11, transparent: true, opacity: 0.75, fog: false })))
+        scene.add(new THREE.Points(starGeo, new THREE.PointsMaterial({ color: 0xdbe8ff, size: 0.11, transparent: true, opacity: 0.75, fog: false })))
 
         let px = 0, cx = 0
         const frame = (t: number) => {

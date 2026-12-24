@@ -67,14 +67,14 @@ const FLAT: Record<MoleculeId, { atoms: [number, number, "C" | "H" | "O"][]; bon
         bonds: [[0, 1], [1, 2], [2, 3], [3, 4], [4, 5], [5, 0], [0, 6], [1, 7], [2, 8], [3, 9], [4, 10], [5, 11]],
     },
 }
-const ATOM = { C: { r: 17, fill: "#6b6b72" }, H: { r: 13, fill: "#fafafa" }, O: { r: 24, fill: "#ffbe55" } }
+const ATOM = { C: { r: 17, fill: "#33424a" }, H: { r: 13, fill: "#f6f3e8" }, O: { r: 24, fill: "#e0584a" } }
 
 function MoleculeArt({ id, className }: { id: MoleculeId; className?: string }) {
     const { atoms, bonds } = FLAT[id]
     return (
         <svg viewBox="0 0 200 200" className={className} aria-hidden="true">
             {bonds.map(([a, b]) => (
-                <line key={`${a}-${b}`} x1={atoms[a][0]} y1={atoms[a][1]} x2={atoms[b][0]} y2={atoms[b][1]} stroke="#c9c9ce" strokeWidth="7" />
+                <line key={`${a}-${b}`} x1={atoms[a][0]} y1={atoms[a][1]} x2={atoms[b][0]} y2={atoms[b][1]} stroke="#cfd8cf" strokeWidth="7" />
             ))}
             {atoms.map(([x, y, el], i) => <circle key={i} cx={x} cy={y} r={ATOM[el].r} fill={ATOM[el].fill} />)}
         </svg>
@@ -93,7 +93,7 @@ export function MoleculeStage() {
                 <MoleculeArt id={id} className={cn("absolute inset-0 m-auto h-60 w-60 transition-opacity duration-500", ready && "opacity-0")} />
                 {go && <MoleculeScene id={id} onReady={() => setReady(true)} />}
             </div>
-            <p className="min-h-12 text-center text-sm leading-relaxed text-white/75" aria-live="polite">
+            <p className="min-h-12 text-center text-sm leading-relaxed text-[#cfe5da]" aria-live="polite">
                 {current.note}
             </p>
             <div className="mt-3 grid grid-cols-3 gap-2" role="group" aria-label="اختار الجزيء">
@@ -104,8 +104,8 @@ export function MoleculeStage() {
                         aria-pressed={m.id === id}
                         onClick={() => setId(m.id)}
                         className={cn(
-                            "min-h-14 rounded-2xl px-2 py-2 text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ffd27a]",
-                            m.id === id ? "bg-white text-neutral-950" : "bg-white/10 text-white hover:bg-white/15",
+                            "min-h-14 rounded-2xl px-2 py-2 text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#f7e7a6]",
+                            m.id === id ? "bg-[#f7e7a6] text-[#12352c]" : "bg-white/10 text-white hover:bg-white/15",
                         )}
                     >
                         <span className="block leading-tight">{m.name}</span>

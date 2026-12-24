@@ -30,7 +30,7 @@ const MOLECULES: Record<MoleculeId, { atoms: Atom[]; bonds: Bond[]; scale: numbe
         scale: 0.8,
     },
 }
-const LOOK = { C: { color: 0x6b6b72, r: 0.36 }, H: { color: 0xfafafa, r: 0.25 }, O: { color: 0xffbe55, r: 0.4 } }
+const LOOK = { C: { color: 0x33424a, r: 0.36 }, H: { color: 0xf6f3e8, r: 0.25 }, O: { color: 0xe0584a, r: 0.4 } }
 
 export default function MoleculeScene({ id, onReady }: { id: MoleculeId; onReady?: () => void }) {
     const host = useRef<HTMLDivElement>(null)
@@ -51,7 +51,7 @@ export default function MoleculeScene({ id, onReady }: { id: MoleculeId; onReady
         camera.position.z = 8
         el.appendChild(renderer.domElement)
         renderer.domElement.style.display = "block"
-        scene.add(new THREE.HemisphereLight(0xffffff, 0x3a3a3e, 1.7))
+        scene.add(new THREE.HemisphereLight(0xffffff, 0x1d5a4e, 1.7))
         const key = new THREE.DirectionalLight(0xffffff, 2.6)
         key.position.set(4, 6, 7)
         scene.add(key)
@@ -61,7 +61,7 @@ export default function MoleculeScene({ id, onReady }: { id: MoleculeId; onReady
         const sphere = new THREE.SphereGeometry(1, 40, 28)
         const stick = new THREE.CylinderGeometry(0.075, 0.075, 1, 16)
         const mats = Object.fromEntries(Object.entries(LOOK).map(([k, v]) => [k, new THREE.MeshStandardMaterial({ color: v.color, roughness: 0.35, metalness: 0.05 })]))
-        const stickMat = new THREE.MeshStandardMaterial({ color: 0xc9c9ce, roughness: 0.5 })
+        const stickMat = new THREE.MeshStandardMaterial({ color: 0xcfd8cf, roughness: 0.5 })
 
         let pop = 1
         const build = (mid: MoleculeId) => {

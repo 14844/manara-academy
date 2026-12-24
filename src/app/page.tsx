@@ -40,25 +40,25 @@ export default function HomePage() {
             <main className="flex-1">
                 {/* The teacher is the lighthouse; the paper boats are the students. */}
                 <section className="px-2 pt-4 sm:px-[2.5%] sm:pt-7">
-                    <div className="relative isolate overflow-hidden rounded-3xl bg-[linear-gradient(#0b0b0c,#18181a_62%,#232326)] text-white">
+                    <div className="relative isolate overflow-hidden rounded-3xl bg-[linear-gradient(#081626,#0d2747_62%,#123a63)] text-white">
                         <LighthouseStage />
                         <div className="relative flex min-h-[52rem] flex-col px-5 pt-10 sm:px-10 sm:pt-14 lg:min-h-[max(38rem,calc(100dvh-8.5rem))] lg:justify-center lg:px-16 lg:py-14">
                             <div className="lg:w-[52%]">
                                 <h1 className="text-[2.6rem] font-bold leading-[1.25] text-balance sm:text-6xl sm:leading-[1.2] xl:text-7xl xl:leading-[1.2]">
                                     اشرح انت، والباقي على المنارة
                                 </h1>
-                                <p className="mt-5 max-w-xl text-lg leading-relaxed text-white/80 sm:text-xl sm:leading-relaxed">
+                                <p className="mt-5 max-w-xl text-lg leading-relaxed text-[#d3e0ee] sm:text-xl sm:leading-relaxed">
                                     ارفع فيديوهاتك وامتحاناتك مرة واحدة. المنصة بتحمي شرحك، وبتصحح الاختياري، وبتوصّل مستوى الطالب لولي أمره، وبتجمع أرباحك.
                                 </p>
                                 <div className="mt-7 flex flex-col gap-3 sm:flex-row">
-                                    <Button size="lg" className="h-14 bg-[#ffd27a] px-7 text-lg font-bold text-neutral-950 hover:bg-[#ffdf9e]" asChild>
+                                    <Button size="lg" className="h-14 bg-[#ffd27a] px-7 text-lg font-bold text-[#0a1a2f] hover:bg-[#ffdf9e]" asChild>
                                         <Link href={SIGNUP}>افتح حساب مدرس مجاناً</Link>
                                     </Button>
-                                    <Button size="lg" variant="outline" className="h-14 border-white/35 bg-black/40 px-7 text-lg font-semibold text-white hover:bg-white/15 hover:text-white dark:border-white/35 dark:bg-black/40 dark:hover:bg-white/15" asChild>
+                                    <Button size="lg" variant="outline" className="h-14 border-white/35 bg-[#0a1a2f]/50 px-7 text-lg font-semibold text-white hover:bg-white/15 hover:text-white dark:border-white/35 dark:bg-[#0a1a2f]/50 dark:hover:bg-white/15" asChild>
                                         <a href="#earnings">احسب هتكسب كام</a>
                                     </Button>
                                 </div>
-                                <p className="mt-5 text-sm leading-relaxed text-white/80">
+                                <p className="mt-5 text-sm leading-relaxed text-[#d3e0ee]">
                                     من غير اشتراك شهري، والمنصة بتاخد {FREE_RATE} من كل بيع.{" "}
                                     <Link href="/students" className="inline-flex min-h-11 items-center font-semibold text-[#ffd27a] underline underline-offset-4">انت طالب؟</Link>
                                 </p>
@@ -86,9 +86,9 @@ export default function HomePage() {
                             كود الطالب وإيميله بيتحركوا على الفيديو طول ما هو شغال. لو الشرح اتسرّب، هتعرف من أنهي حساب.
                         </p>
                         <ul className="mt-6 space-y-3 leading-relaxed">
-                            <li className="border-s-2 border-[#e0a43a] ps-4">حساب الطالب بيفتح على جهاز واحد في نفس الوقت.</li>
-                            <li className="border-s-2 border-[#e0a43a] ps-4">حط سؤال في نص الفيديو، والطالب يجاوبه ويكمّل.</li>
-                            <li className="border-s-2 border-[#e0a43a] ps-4">المحتوى ملكك انت، ومكتوب في الشروط.</li>
+                            <li className="border-s-2 border-[#d99a2b] ps-4">حساب الطالب بيفتح على جهاز واحد في نفس الوقت.</li>
+                            <li className="border-s-2 border-[#d99a2b] ps-4">حط سؤال في نص الفيديو، والطالب يجاوبه ويكمّل.</li>
+                            <li className="border-s-2 border-[#d99a2b] ps-4">المحتوى ملكك انت، ومكتوب في الشروط.</li>
                         </ul>
                     </div>
                     <VideoPreview />
@@ -122,10 +122,10 @@ export default function HomePage() {
                 </section>
 
                 <section className="px-2 sm:px-[2.5%]">
-                    <div className="grid gap-8 rounded-3xl bg-[linear-gradient(#101011,#232326)] px-5 py-12 text-white sm:px-10 sm:py-16 lg:grid-cols-2 lg:items-center lg:gap-14 lg:px-16">
+                    <div className="grid gap-8 rounded-3xl bg-[#12453a] px-5 py-12 text-white sm:px-10 sm:py-16 lg:grid-cols-2 lg:items-center lg:gap-14 lg:px-16">
                         <div>
                             <h2 className={H2}>طلابك معاهم 5 معامل مجاناً</h2>
-                            <p className="mt-4 max-w-xl text-lg leading-relaxed text-white/80">
+                            <p className="mt-4 max-w-xl text-lg leading-relaxed text-[#d6e9e0]">
                                 اشرح الزاوية في الفيديو، وسيب الطالب يلفّ الجزيء بإيده. فيزياء وكيمياء ورياضيات وفضاء، من غير أي تكلفة عليك أو عليه.
                             </p>
                             <Button size="lg" variant="outline" className="mt-7 h-14 w-full border-white/35 bg-transparent px-7 text-lg font-semibold text-white hover:bg-white/15 hover:text-white sm:w-auto dark:border-white/35 dark:bg-transparent dark:hover:bg-white/15" asChild>
@@ -218,16 +218,16 @@ export default function HomePage() {
                 </section>
 
                 <section className="px-2 pb-10 sm:px-[2.5%]">
-                    <div className="relative isolate overflow-hidden rounded-3xl bg-[linear-gradient(#0b0b0c,#18181a_62%,#232326)] text-white">
+                    <div className="relative isolate overflow-hidden rounded-3xl bg-[linear-gradient(#081626,#0d2747_62%,#123a63)] text-white">
                         <LighthouseArt className="absolute inset-x-0 bottom-0 -z-10 h-72 w-full lg:left-0 lg:right-auto lg:h-full lg:w-1/2" />
                         <div className="px-5 pb-80 pt-12 sm:px-12 sm:pt-16 lg:ms-0 lg:w-[54%] lg:py-24 lg:ps-16">
                             <h2 className="text-4xl font-bold leading-snug text-balance sm:text-5xl sm:leading-snug">طلابك مستنيين شرحك</h2>
-                            <p className="mt-3 max-w-xl text-lg leading-relaxed text-white/80">افتح حسابك دلوقتي من غير اشتراك. ولو لسه عندك سؤال، كلّمنا على واتساب.</p>
+                            <p className="mt-3 max-w-xl text-lg leading-relaxed text-[#d3e0ee]">افتح حسابك دلوقتي من غير اشتراك. ولو لسه عندك سؤال، كلّمنا على واتساب.</p>
                             <div className="mt-7 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
-                                <Button size="lg" className="h-14 bg-[#ffd27a] px-7 text-lg font-bold text-neutral-950 hover:bg-[#ffdf9e]" asChild>
+                                <Button size="lg" className="h-14 bg-[#ffd27a] px-7 text-lg font-bold text-[#0a1a2f] hover:bg-[#ffdf9e]" asChild>
                                     <Link href={SIGNUP}>افتح حساب مدرس مجاناً</Link>
                                 </Button>
-                                <SupportInfo type="phone" linkType="wa" className="inline-flex h-14 items-center justify-center gap-2 whitespace-nowrap rounded-2xl border border-white/35 bg-black/40 px-7 text-lg font-semibold transition-colors hover:bg-white/15">
+                                <SupportInfo type="phone" linkType="wa" className="inline-flex h-14 items-center justify-center gap-2 whitespace-nowrap rounded-2xl border border-white/35 bg-[#0a1a2f]/50 px-7 text-lg font-semibold transition-colors hover:bg-white/15">
                                     <MessageCircle className="h-5 w-5" aria-hidden /> كلّمنا على واتساب
                                 </SupportInfo>
                             </div>
