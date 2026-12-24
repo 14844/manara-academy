@@ -204,7 +204,7 @@ export function LoginForm({ onSuccess }: { onSuccess?: () => void } = {}) {
                         <FormItem>
                             <FormLabel>البريد الإلكتروني</FormLabel>
                             <FormControl>
-                                <Input placeholder="example@mail.com" {...field} dir="ltr" />
+                                <Input type="email" autoComplete="email" placeholder="example@mail.com" {...field} dir="ltr" className="h-12" />
                             </FormControl>
                             <FormMessage />
                         </FormItem>
@@ -223,12 +223,14 @@ export function LoginForm({ onSuccess }: { onSuccess?: () => void } = {}) {
                                         placeholder="••••••••" 
                                         {...field} 
                                         dir="ltr" 
-                                        className="pr-10"
+                                        autoComplete="current-password"
+                                        className="h-12 pr-12"
                                     />
                                     <button
                                         type="button"
                                         onClick={() => setShowPassword(!showPassword)}
-                                        className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors"
+                                        aria-label={showPassword ? "اخفي كلمة المرور" : "اظهر كلمة المرور"}
+                                        className="absolute right-0 top-0 flex h-12 w-12 items-center justify-center text-muted-foreground hover:text-foreground transition-colors"
                                     >
                                         {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                                     </button>
@@ -238,7 +240,7 @@ export function LoginForm({ onSuccess }: { onSuccess?: () => void } = {}) {
                         </FormItem>
                     )}
                 />
-                <Button type="submit" className="w-full" disabled={isLoading}>
+                <Button type="submit" className="h-12 w-full text-base font-bold" disabled={isLoading}>
                     {isLoading && <Loader2 className="ml-2 h-4 w-4 animate-spin" />}
                     تسجيل الدخول
                 </Button>

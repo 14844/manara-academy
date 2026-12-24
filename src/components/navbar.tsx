@@ -20,10 +20,10 @@ import { Menu, X, GraduationCap, LayoutDashboard, LogOut, Wallet, ShieldCheck } 
 import { getHomeRouteForRole, getRoleLabel, isBackofficeRole } from "@/lib/permissions"
 
 const navItems = [
-    { name: "الرئيسية", href: "/" },
+    { name: "للمدرسين", href: "/" },
+    { name: "للطلاب", href: "/students" },
     { name: "الكورسات", href: "/courses" },
     { name: "المختبرات", href: "/labs" },
-    { name: "للمدرسين", href: "/teach" },
     { name: "المساعدة", href: "/help" },
 ]
 
@@ -37,11 +37,14 @@ export function Navbar() {
     const pathname = usePathname()
     const [user, setUser] = useState<any>(null)
     const [profile, setProfile] = useState<any>(null)
+    // Until Firebase answers, the account buttons keep their place but stay hidden (no wrong "login" flash)
+    const [authReady, setAuthReady] = useState(false)
     const [isSheetOpen, setIsSheetOpen] = useState(false)
 
     useEffect(() => {
         const unsubscribe = onAuthStateChanged(auth, async (currentUser) => {
             setUser(currentUser)
+            setAuthReady(true)
             if (currentUser) {
                 try {
                     const res = await fetch("/api/profile/me");
@@ -79,6 +82,7 @@ export function Navbar() {
         window.location.href = '/'
     }
 
+    const signupHref = pathname === "/" ? "/signup?role=instructor" : "/signup"
     const role = profile?.role
     const isBackoffice = isBackofficeRole(role)
     // Backoffice (admin + staff) home is /admin; instructors → /instructor; students → /dashboard
@@ -114,7 +118,7 @@ export function Navbar() {
                 </div>
 
                 <div className="flex shrink-0 items-center gap-2">
-                    <div className="hidden lg:flex items-center gap-2">
+                    <div className={`hidden lg:flex items-center gap-2 ${authReady ? "" : "invisible"}`}>
                         {user ? (
                             <>
                                 {role === 'student' && (
@@ -150,7 +154,7 @@ export function Navbar() {
                                     <Link href="/login">تسجيل الدخول</Link>
                                 </Button>
                                 <Button className="whitespace-nowrap" asChild>
-                                    <Link href="/signup">ابدأ الآن</Link>
+                                    <Link href={signupHref}>افتح حساب</Link>
                                 </Button>
                             </>
                         )}
@@ -264,11 +268,11 @@ export function Navbar() {
                                             تسجيل الدخول
                                         </Link>
                                         <Link
-                                            href="/signup"
+                                            href={signupHref}
                                             onClick={() => setIsSheetOpen(false)}
                                             className="flex min-h-11 items-center justify-center text-base font-bold px-3 rounded-xl bg-primary text-primary-foreground"
                                         >
-                                            ابدأ الآن
+                                            افتح حساب
                                         </Link>
                                     </div>
                                 )}

@@ -32,6 +32,8 @@ const nextConfig: NextConfig = {
       },
     ],
   },
+  // The teachers page became the home page
+  redirects: async () => [{ source: "/teach", destination: "/", permanent: true }],
   headers: async () => [
     {
       // Everything except the storage route (which streams PDFs into the built-in viewer) gets the strict CSP.

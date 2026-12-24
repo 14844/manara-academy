@@ -207,7 +207,7 @@ export function SignupForm({ onSuccess, studentOnly }: { onSuccess?: () => void;
         },
     })
 
-    // Pre-select "مدرس" when coming from /teach (/signup?role=instructor).
+    // Pre-select "مدرس" when coming from the home page (/signup?role=instructor).
     // Read from window (not useSearchParams) to avoid needing a Suspense boundary.
     useEffect(() => {
         try {

@@ -5,7 +5,7 @@ import { useRouter, usePathname } from "next/navigation"
 import { auth, db } from "@/lib/firebase/config"
 import { onAuthStateChanged } from "firebase/auth"
 import { doc, getDoc } from "firebase/firestore"
-import { Loader2 } from "lucide-react"
+import { GraduationCap } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { getHomeRouteForRole, isBackofficeRole } from "@/lib/permissions"
 
@@ -16,10 +16,31 @@ export function getLabsNext(): string | null {
     return next && /^\/labs(\/[A-Za-z0-9_-]+)*\/?$/.test(next) ? next : null
 }
 
+const PUBLIC_PATHS = [
+    "/", "/login", "/signup", "/about", "/faq", "/terms", "/privacy", "/refund", "/students",
+]
+
+/** Pages a signed-out visitor may open. Everything else needs an account. */
+function isPublicPath(path: string): boolean {
+    return PUBLIC_PATHS.includes(path) || path.startsWith("/courses") || path.startsWith("/help")
+        // Labs: visitors get a 2-minute trial, then LabGuestGate asks them to log in / sign up in place.
+        || path.startsWith("/labs")
+}
+
+/**
+ * Pages that hold nothing private, so they show at once while the account check runs behind them.
+ * The check itself is unchanged (blocked / pending / second-device accounts are still sent away).
+ * A lab itself still waits: instructors are not allowed in it.
+ */
+function showsInstantly(path: string): boolean {
+    return path.startsWith("/report") || (isPublicPath(path) && !path.startsWith("/labs/"))
+}
+
 export function StatusGuard({ children }: { children: React.ReactNode }) {
     const router = useRouter()
     const pathname = usePathname()
     const [isLoading, setIsLoading] = useState(true)
+    const hold = isLoading && !showsInstantly(pathname || "")
 
     useEffect(() => {
         const path = pathname || ""
@@ -38,11 +59,7 @@ export function StatusGuard({ children }: { children: React.ReactNode }) {
             if (!user) {
                 if (profileUnsubscribe) profileUnsubscribe();
                 // If we are on a protected route but auth is missing, we MUST clear any stale session
-                const isPublicRoute = [
-                    '/', '/login', '/signup', '/about', '/faq', '/terms', '/privacy', '/refund', '/teach'
-                ].includes(path) || path.startsWith('/courses') || path.startsWith('/help')
-                    // Labs: visitors get a 2-minute trial, then LabGuestGate asks them to log in / sign up in place.
-                    || path.startsWith('/labs')
+                const isPublicRoute = isPublicPath(path)
 
                 if (!isPublicRoute) {
                     console.warn("StatusGuard: Protected path detected without auth. Clearing session...")
@@ -160,20 +177,32 @@ export function StatusGuard({ children }: { children: React.ReactNode }) {
         }
     }, [router, pathname])
 
-    if (isLoading) {
-        return (
-            <div className="flex min-h-screen flex-col items-center justify-center bg-background p-4 text-center">
-                <Loader2 className="h-10 w-10 animate-spin text-primary mb-4" />
-                <h2 className="text-xl font-bold font-arabic mb-2">جاري التحقق من الحساب...</h2>
-                <p className="text-muted-foreground text-sm font-arabic max-w-xs">
-                    إذا استغرق الأمر أكثر من ١٠ ثوانٍ، يرجى إعادة تحميل الصفحة أو تسجيل الدخول مرة أخرى.
-                </p>
-                <Button variant="outline" className="mt-6" onClick={() => window.location.href = '/login'}>
-                    العودة لصفحة الدخول
-                </Button>
-            </div>
-        )
-    }
+    if (hold) return <OpeningScreen />
 
     return <>{children}</>
+}
+
+/** Quiet splash for private pages. Help appears only when the connection is really slow. */
+function OpeningScreen() {
+    const [slow, setSlow] = useState(false)
+    useEffect(() => {
+        const t = setTimeout(() => setSlow(true), 8000)
+        return () => clearTimeout(t)
+    }, [])
+
+    return (
+        <div className="flex min-h-dvh flex-col items-center justify-center gap-5 bg-background p-4 text-center" role="status">
+            <GraduationCap className="h-12 w-12 text-primary" aria-hidden />
+            <span className="h-1 w-28 overflow-hidden rounded-full bg-muted" aria-hidden>
+                <span className="block h-full w-1/2 rounded-full bg-primary motion-safe:animate-pulse" />
+            </span>
+            <span className="sr-only">الصفحة بتفتح</span>
+            {slow && (
+                <div className="space-y-3">
+                    <p className="text-sm text-muted-foreground">النت بطيء شوية. استنى لحظات أو افتح الصفحة تاني.</p>
+                    <Button variant="outline" className="h-11" onClick={() => window.location.reload()}>افتح الصفحة تاني</Button>
+                </div>
+            )}
+        </div>
+    )
 }

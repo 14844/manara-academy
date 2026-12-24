@@ -139,6 +139,18 @@
   50% { opacity: 0.6; transform: scale(1.1); filter: blur(150px); }
 }
 
+/* Landing preview: the student's details drifting over the video */
+@keyframes landing-watermark {
+  0%, 100% { top: 14%; left: 8%; }
+  25% { top: 68%; left: 40%; }
+  50% { top: 34%; left: 52%; }
+  75% { top: 74%; left: 10%; }
+}
+.landing-watermark { top: 34%; left: 12%; }
+@media (prefers-reduced-motion: no-preference) {
+  .landing-watermark { animation: landing-watermark 18s ease-in-out infinite; }
+}
+
 @layer utilities {
   .animate-glow {
     animation: glow 8s infinite ease-in-out;

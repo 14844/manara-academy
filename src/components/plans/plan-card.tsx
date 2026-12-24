@@ -11,7 +11,7 @@ export const FEATURE_ICONS: Record<PlanFeature, typeof Check> = {
 }
 
 export function formatPlanPrice(monthlyPrice: number): string {
-    return monthlyPrice === 0 ? "مجاناً" : `${monthlyPrice.toLocaleString("ar-EG")} ج.م`
+    return monthlyPrice === 0 ? "مجاناً" : `${monthlyPrice.toLocaleString("en-US")} ج.م`
 }
 
 interface PlanCardProps {
@@ -27,7 +27,7 @@ interface PlanCardProps {
     className?: string
 }
 
-/** Pricing card for one instructor plan — shared by /teach and /instructor/plan. Server-safe. */
+/** Pricing card for one instructor plan — shared by the home page and /instructor/plan. Server-safe. */
 export function PlanCard({ plan, current, ribbon, emphasized, children, className }: PlanCardProps) {
     const isFree = plan.monthlyPrice === 0
     const isEmphasized = emphasized ?? !!plan.highlighted

@@ -8,7 +8,7 @@
  *
  * Higher plans are paid monthly (monthlyPrice) — the goal is to move instructors up.
  * Edit prices / rates / features HERE ONLY; server (commission on each sale, feature gating)
- * and UI (/teach, /instructor/plan, /admin/plans, nudges) all read this file.
+ * and UI (home page, /instructor/plan, /admin/plans, nudges) all read this file.
  *
  * Storage (server-only writes, profiles_private/{instructorUid}):
  *   plan_id:          PlanId           (missing => starter)
