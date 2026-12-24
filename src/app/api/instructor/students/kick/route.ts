@@ -1,10 +1,12 @@
 import { NextResponse } from "next/server";
-import { getActiveServerAuth, logRouteFailure } from "@/lib/server-auth";
+import { logRouteFailure } from "@/lib/server-auth";
+import { getTeacherAuth } from "@/lib/teacher-auth";
+import { logTeacher } from "@/lib/teacher-log";
 import { adminDb } from "@/lib/firebase/admin";
-import { logServerActivity } from "@/lib/server-activity-logger";
 
 /**
- * POST /api/instructor/students/kick  { studentId, courseId? }
+ * POST /api/instructor/students/kick  { studentId, reason, courseId? }
+ * The reason is required and kept in the teacher's log.
  * Suspends (never deletes) the student's enrollment(s) in the caller's course(s).
  * - courseId given: only that course (must belong to the instructor; admins: any course).
  * - courseId omitted: every course of the instructor the student is enrolled in.
@@ -12,20 +14,25 @@ import { logServerActivity } from "@/lib/server-activity-logger";
  * price edits or course deletion. Admin refunds go through /api/admin/payments/refund.
  */
 export async function POST(request: Request) {
-    const user = await getActiveServerAuth(request);
-    if (!user || (user.role !== "instructor" && user.role !== "admin")) {
+    const user = await getTeacherAuth(request, "students", { admin: true });
+    if (!user) {
         return NextResponse.json({ error: "غير مصرح لك بإجراء هذه العملية" }, { status: 403 });
     }
 
     try {
         const body = await request.json().catch(() => ({}));
         const { studentId, courseId } = body || {};
+        const reason = String(body?.reason || "").trim().slice(0, 300);
 
         if (!studentId || typeof studentId !== "string" || !/^[\w-]+$/.test(studentId)) {
             return NextResponse.json({ error: "معرّف الطالب غير صالح" }, { status: 400 });
         }
         if (courseId !== undefined && courseId !== null && (typeof courseId !== "string" || !/^[\w-]+$/.test(courseId))) {
             return NextResponse.json({ error: "معرّف الكورس غير صالح" }, { status: 400 });
+        }
+
+        if (reason.length < 3) {
+            return NextResponse.json({ error: "اكتب سبب الاستبعاد" }, { status: 400 });
         }
 
         let targetCourseIds: string[] = [];
@@ -62,7 +69,7 @@ export async function POST(request: Request) {
             batch.update(snap.ref, {
                 status: "suspended",
                 suspended_at: now,
-                suspended_by: user.uid,
+                suspended_by: user.actor.uid,
                 updated_at: now,
             });
             suspendedCourses.push(targetCourseIds[i]);
@@ -74,23 +81,15 @@ export async function POST(request: Request) {
 
         await batch.commit();
 
-        await logServerActivity({
-            action: "student_suspended_by_instructor",
-            category: "course",
-            title: "إيقاف طالب من الكورس",
-            description: `قام ${user.role === "admin" ? "المسؤول" : "المحاضر"} "${user.profile?.full_name || user.email}" بإيقاف اشتراك الطالب "${studentId}" في ${suspendedCourses.length} كورس`,
-            status: "success",
-            user_id: user.uid,
-            user_name: user.profile?.full_name || user.email || "محاضر",
-            user_email: user.email,
-            user_role: user.role,
-            target_user_id: studentId,
-            metadata: {
-                student_id: studentId,
-                course_ids: suspendedCourses,
-                action_type: "suspend",
-            },
-        });
+        const studentName = String(snaps.find((s) => s.exists)?.data()?.student_name || "طالب");
+        await logTeacher(user, {
+            dept: "students",
+            action: "student_suspended",
+            title: "استبعاد طالب من الكورسات",
+            description: `${studentName} من ${suspendedCourses.length} كورس. السبب: ${reason}`,
+            target_id: studentId,
+            target_name: studentName,
+        }, request);
 
         return NextResponse.json({ success: true, action: "suspended", count: suspendedCourses.length });
     } catch (err: any) {
@@ -101,7 +100,7 @@ export async function POST(request: Request) {
             title: "فشل استبعاد طالب من كورس",
             description: "تعذر استبعاد الطالب من الكورس",
             error: err,
-            user,
+            user: user.real,
         });
         return NextResponse.json({ error: "حدث خطأ أثناء استبعاد الطالب" }, { status: 500 });
     }

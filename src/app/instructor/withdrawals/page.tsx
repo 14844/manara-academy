@@ -2,21 +2,9 @@
 
 import { useState, useEffect, useRef } from "react"
 import { PAYOUT_METHODS, payoutLabel } from "@/lib/payout-methods"
-import { auth, db } from "@/lib/firebase/config"
+import { auth } from "@/lib/firebase/config"
+import { teacherData, useTeacher } from "@/components/instructor/teacher-context"
 import { escapeHtml } from "@/lib/escape-html"
-import { 
-    collection, 
-    query, 
-    where, 
-    getDocs, 
-    addDoc, 
-    serverTimestamp, 
-    doc, 
-    getDoc, 
-    orderBy,
-    runTransaction,
-    increment
-} from "firebase/firestore"
 import { onAuthStateChanged } from "firebase/auth"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
@@ -51,6 +39,7 @@ import { NextWithdrawalCard, daysLabel } from "@/components/instructor/next-with
 
 export default function InstructorWithdrawalsPage() {
     const [user, setUser] = useState<any>(null)
+    const { isOwner } = useTeacher()
     const [isLoading, setIsLoading] = useState(true)
     const [isSubmitting, setIsSubmitting] = useState(false)
     const [balance, setBalance] = useState({ net: 0 })
@@ -66,7 +55,7 @@ export default function InstructorWithdrawalsPage() {
         const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
             setUser(currentUser)
             if (currentUser) {
-                fetchFinancialData(currentUser.uid)
+                fetchFinancialData()
             } else {
                 setIsLoading(false)
             }
@@ -74,35 +63,18 @@ export default function InstructorWithdrawalsPage() {
         return () => unsubscribe()
     }, [])
 
-    async function fetchFinancialData(instructorId: string) {
+    async function fetchFinancialData() {
         try {
             setIsLoading(true)
             
-            // 1. Fetch Instructor Profile for real-time balance
-            let profileData: any = { wallet_balance: 0 }
-            try {
-                const res = await fetch("/api/profile/me")
-                if (res.ok) {
-                    profileData = await res.json()
-                }
-            } catch (err) {
-                console.error("Error fetching instructor profile:", err)
-            }
-            
-            // 2. Fetch withdrawal requests
-            const requestsQ = query(
-                collection(db, "withdrawal_requests"),
-                where("instructor_id", "==", instructorId)
-            )
-            const requestsSnap = await getDocs(requestsQ)
-            const allRequests = requestsSnap.docs.map(doc => ({ id: doc.id, ...doc.data() }))
+            const [[profileData], allRequests] = await Promise.all([teacherData("wallet"), teacherData("withdrawals")])
             setRequests(allRequests.sort((a: any, b: any) =>
                 new Date(b.requested_at).getTime() - new Date(a.requested_at).getTime()
             ))
 
             // 3. Set the balance directly from the profile
             // We use the net balance directly from instructor's profile wallet
-            const currentNet = profileData.wallet_balance || 0
+            const currentNet = profileData.balance || 0
             
             // The wallet already holds your share: commission was taken per sale (see /instructor/earnings).
             setBalance({ net: Number(currentNet) || 0 })
@@ -190,7 +162,7 @@ export default function InstructorWithdrawalsPage() {
 
             toast.success("تم إرسال طلب السحب بنجاح وخصمه من محفظتك مؤقتاً")
             setShowRequestModal(false)
-            fetchFinancialData(instructorId)
+            fetchFinancialData()
 
             // Log activity
             logActivity({
@@ -315,7 +287,9 @@ export default function InstructorWithdrawalsPage() {
                             {balance.net.toLocaleString()} <span className="text-lg">ج.م</span>
                         </div>
                         <div className="flex flex-col gap-2 pt-2">
-                            {balance.net <= 0 ? (
+                            {!isOwner ? (
+                                <p className="rounded-xl bg-primary-foreground/15 px-4 py-3 text-center text-sm font-bold">طلب السحب للمدرس بس</p>
+                            ) : balance.net <= 0 ? (
                                 <Button disabled className="w-full bg-primary-foreground/15 text-primary-foreground cursor-not-allowed font-bold gap-2">
                                     <AlertCircle className="h-4 w-4" />
                                     {balance.net < 0 ? "الرصيد بالسالب (غير مؤهل للسحب)" : "لا يوجد رصيد متاح للسحب"}
@@ -527,7 +501,7 @@ export default function InstructorWithdrawalsPage() {
                             {selectedRequest?.payout?.method && (
                                 <div className="row">
                                     <span className="text-zinc-500">طريقة الاستلام:</span>
-                                    <span>{payoutLabel(selectedRequest.payout.method)} — {selectedRequest.payout.account}</span>
+                                    <span>{payoutLabel(selectedRequest.payout.method)}{selectedRequest.payout.account ? ` — ${selectedRequest.payout.account}` : ""}</span>
                                 </div>
                             )}
                             <div className="row">

@@ -24,7 +24,7 @@ export function chatKey(uid: string | null | undefined, sessionId: string) {
 }
 
 export type ChatRole = "user" | "assistant" | "agent" | "system";
-export type ChatMsg = { role: ChatRole; text: string; at: number; by_name?: string; by_team?: "platform" | "instructor"; image?: string };
+export type ChatMsg = { role: ChatRole; text: string; at: number; by_name?: string; by_team?: "platform" | "instructor"; by_member?: boolean; image?: string };
 export type ChatState = "bot" | "ticket" | "closed";
 
 const MAX_MSGS = 300;
@@ -57,18 +57,8 @@ export function publicChat(d: any) {
         // closed complaint → the customer can rate the help they got, once
         can_rate: d?.state === "closed" && !!d?.ticket_id && !d?.rating,
         rating: d?.rating?.stars || null,
-        messages: (Array.isArray(d?.messages) ? d.messages : []).map((m: ChatMsg) => ({ role: m.role, text: m.text, at: m.at, by_name: m.by_name || null, by_team: m.by_team || null, image: m.image || null })),
+        messages: (Array.isArray(d?.messages) ? d.messages : []).map((m: ChatMsg) => ({ role: m.role, text: m.text, at: m.at, by_name: m.by_name || null, by_team: m.by_team || null, by_member: !!m.by_member, image: m.image || null })),
     };
-}
-
-/**
- * Visibility: the platform owner (admin) sees everything. A support member sees only
- * tickets nobody took yet and their own tickets (never a colleague's).
- */
-export function canSeeTicket(t: { status?: string; assignee_id?: string | null }, user: { uid: string; role: string }) {
-    if (user.role === "admin") return true;
-    if (t.assignee_id) return t.assignee_id === user.uid;
-    return t.status === "open";
 }
 
 /** People a ticket can be assigned to (support team + admins). */

@@ -1,9 +1,9 @@
 "use client"
 
 import { useState, useEffect } from "react"
-import { auth, db } from "@/lib/firebase/config"
-import { collection, query, where, getDocs, deleteDoc, doc } from "firebase/firestore"
-import { onAuthStateChanged } from "firebase/auth"
+import { db } from "@/lib/firebase/config"
+import { deleteDoc, doc } from "firebase/firestore"
+import { teacherData, useTeacher } from "@/components/instructor/teacher-context"
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
@@ -34,39 +34,18 @@ export default function InstructorCoursesPage() {
     const [courses, setCourses] = useState<any[]>([])
     const [isLoading, setIsLoading] = useState(true)
     const [searchTerm, setSearchTerm] = useState("")
+    const { isOwner } = useTeacher()
 
     useEffect(() => {
-        const unsubscribe = onAuthStateChanged(auth, async (user) => {
-            if (user) {
-                fetchCourses(user.uid)
-            }
-        })
-        return () => unsubscribe()
+        fetchCourses()
     }, [])
 
-    async function fetchCourses(instructorId: string) {
+    async function fetchCourses() {
         setIsLoading(true)
         try {
-            // 1. Fetch Courses
-            const q = query(
-                collection(db, "courses"),
-                where("instructor_id", "==", instructorId)
-            )
-            const querySnapshot = await getDocs(q)
-            const coursesData = querySnapshot.docs.map(doc => ({
-                id: doc.id,
-                ...doc.data()
-            }))
+            const [coursesData, enrollments] = await Promise.all([teacherData("courses"), teacherData("enrollments")])
 
-            // 2. Fetch Enrollments to get real student counts
-            const enrollmentsQ = query(
-                collection(db, "enrollments"),
-                where("instructor_id", "==", instructorId)
-            )
-            const enrollmentsSnap = await getDocs(enrollmentsQ)
-            const enrollments = enrollmentsSnap.docs.map(doc => doc.data())
-
-            // 3. Map student counts to courses
+            // Map student counts to courses
             const updatedCourses = coursesData.map(course => ({
                 ...course,
                 real_students_count: enrollments.filter(e => e.course_id === course.id).length
@@ -186,13 +165,13 @@ export default function InstructorCoursesPage() {
                                                     معاينة الصفحة
                                                 </Link>
                                             </DropdownMenuItem>
-                                            <DropdownMenuItem
+                                            {isOwner && <DropdownMenuItem
                                                 className="cursor-pointer gap-2 p-3 rounded-lg text-destructive focus:text-destructive focus:bg-destructive/10"
                                                 onClick={() => handleDeleteCourse(course.id)}
                                             >
                                                 <Trash2 className="h-4 w-4" />
                                                 حذف الكورس
-                                            </DropdownMenuItem>
+                                            </DropdownMenuItem>}
                                         </DropdownMenuContent>
                                     </DropdownMenu>
                                 </div>

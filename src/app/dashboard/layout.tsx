@@ -37,7 +37,7 @@ export default function DashboardLayout({
                 const role = docSnap.exists() ? docSnap.data().role : ''
                 if (isBackofficeRole(role)) {
                     router.push("/admin")
-                } else if (role === 'instructor') {
+                } else if (role === 'instructor' || role === 'teacher_assistant') {
                     router.push("/instructor")
                 } else {
                     router.push("/login")

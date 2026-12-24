@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { adminDb } from "@/lib/firebase/admin";
-import { getActiveServerAuth } from "@/lib/server-auth";
+import { getTeacherAuth } from "@/lib/teacher-auth";
 import { getEffectivePlan } from "@/lib/plans";
 
 /**
@@ -9,8 +9,8 @@ import { getEffectivePlan } from "@/lib/plans";
  */
 export async function GET(request: Request) {
     try {
-        const user = await getActiveServerAuth(request);
-        if (!user || user.role !== "instructor") {
+        const user = await getTeacherAuth(request, "any");
+        if (!user) {
             return NextResponse.json({ error: "Forbidden" }, { status: 403 });
         }
 
@@ -43,7 +43,8 @@ export async function GET(request: Request) {
             access: eff.plan.access,
             expiresAt: eff.expiresAt,
             expired: eff.expired,
-            pendingRequest,
+            pendingRequest: user.actor.isOwner ? pendingRequest : null,
+            teamLimit: eff.plan.teamLimit,
             introSeen: priv.plan_intro_seen_at != null && priv.plan_intro_seen_at !== "",
         });
     } catch (err) {

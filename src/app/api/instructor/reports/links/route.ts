@@ -1,7 +1,9 @@
 import { randomBytes } from "crypto"
 import { NextResponse } from "next/server"
 import { adminDb } from "@/lib/firebase/admin"
-import { getActiveServerAuth, logRouteFailure } from "@/lib/server-auth"
+import { logRouteFailure } from "@/lib/server-auth"
+import { getTeacherAuth } from "@/lib/teacher-auth"
+import { logTeacher } from "@/lib/teacher-log"
 import { checkRateLimitAsync } from "@/lib/rate-limiter"
 import { instructorHasAccess } from "@/lib/plan-access"
 import { buildParentReport, isFollowable, weeklySummary } from "@/lib/parent-report"
@@ -18,9 +20,9 @@ const linkRef = (instructorId: string, studentId: string) => adminDb.collection(
 const view = (d: any) => ({ token: d.token as string, sent_at: d.sent_at || null, note: d.note || "" })
 
 async function guard(request: Request) {
-    const user = await getActiveServerAuth(request)
-    if (!user || user.role !== "instructor") return { error: NextResponse.json({ error: "غير مصرح" }, { status: 403 }) }
-    if (!(await checkRateLimitAsync(`parent_links_${user.uid}`, 120, 60)).success) {
+    const user = await getTeacherAuth(request, "grading")
+    if (!user) return { error: NextResponse.json({ error: "غير مصرح" }, { status: 403 }) }
+    if (!(await checkRateLimitAsync(`parent_links_${user.actor.uid}`, 120, 60)).success) {
         return { error: NextResponse.json({ error: "طلبات كتير، استنى دقيقة" }, { status: 429 }) }
     }
     return { user }
@@ -77,7 +79,7 @@ export async function POST(request: Request) {
         snaps.forEach((s, i) => s.exists && (links[studentIds[i]] = { ...view(s.data()), weekly: weekly[studentIds[i]] || null }))
         return NextResponse.json({ weeklyAllowed, links })
     } catch (error) {
-        await logRouteFailure(request, { action: "parent_links_failed", category: "course", title: "فشل تجهيز لينكات أولياء الأمور", description: "تعذر تجهيز اللينكات", error, user })
+        await logRouteFailure(request, { action: "parent_links_failed", category: "course", title: "فشل تجهيز لينكات أولياء الأمور", description: "تعذر تجهيز اللينكات", error, user: user.real })
         return NextResponse.json({ error: "حصل خطأ، جرّب تاني" }, { status: 500 })
     }
 }
@@ -101,9 +103,16 @@ export async function PATCH(request: Request) {
         const snap = await ref.get()
         if (!snap.exists || snap.data()?.instructor_id !== user.uid) return NextResponse.json({ error: "اللينك مش موجود" }, { status: 404 })
         await ref.update(change)
+        const name = (await adminDb.doc(`profiles/${studentId}`).get()).data()?.full_name || "طالب"
+        const did = {
+            sent: ["parent_link_sent", "إرسال تقرير لولي الأمر", `بعت لينك متابعة ${name} على واتساب`],
+            note: ["parent_link_note", "ملاحظة لولي الأمر", note ? `كتب لولي أمر ${name}: ${String(note).trim().slice(0, 500)}` : `شال الملاحظة من صفحة ${name}`],
+            rotate: ["parent_link_rotated", "تغيير لينك ولي الأمر", `غيّر لينك متابعة ${name} والقديم وقف`],
+        }[action as "sent" | "note" | "rotate"]
+        await logTeacher(user, { dept: "grading", action: did[0], title: did[1], description: did[2], target_id: studentId, target_name: name }, request)
         return NextResponse.json({ link: view({ ...snap.data(), ...change }) })
     } catch (error) {
-        await logRouteFailure(request, { action: "parent_link_update_failed", category: "course", title: "فشل تعديل لينك ولي الأمر", description: "تعذر حفظ التعديل", error, user })
+        await logRouteFailure(request, { action: "parent_link_update_failed", category: "course", title: "فشل تعديل لينك ولي الأمر", description: "تعذر حفظ التعديل", error, user: user.real })
         return NextResponse.json({ error: "حصل خطأ، جرّب تاني" }, { status: 500 })
     }
 }

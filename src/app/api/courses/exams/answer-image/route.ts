@@ -1,3 +1,4 @@
+import { hasDepartment, resolveTeacher } from "@/lib/teacher-auth";
 import { NextResponse } from "next/server";
 import { randomUUID } from "crypto";
 import { FieldValue } from "firebase-admin/firestore";
@@ -90,9 +91,9 @@ export async function GET(request: Request) {
     const user = await getServerAuth(request).catch(() => null);
     if (!user) return new NextResponse("Forbidden", { status: 403 });
     let allowed = user.uid === p.uid || user.role === "admin";
-    if (!allowed && user.role === "instructor") {
-        const c = await adminDb.collection("courses").doc(p.courseId).get();
-        allowed = c.data()?.instructor_id === user.uid;
+    if (!allowed && (user.role === "instructor" || user.role === "teacher_assistant")) {
+        const [c, teacher] = await Promise.all([adminDb.collection("courses").doc(p.courseId).get(), resolveTeacher(user)]);
+        allowed = !!teacher && hasDepartment(teacher, ["students", "grading"]) && c.data()?.instructor_id === teacher.uid;
     }
     if (!allowed) return new NextResponse("Forbidden", { status: 403 });
     const { data, error } = await supabaseAdmin.storage.from(SUPABASE_BUCKET).download(path);

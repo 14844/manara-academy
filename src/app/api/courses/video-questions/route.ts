@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { adminDb } from "@/lib/firebase/admin";
-import { getActiveServerAuth } from "@/lib/server-auth";
+import { getActiveServerAuth, type ServerUser } from "@/lib/server-auth";
+import { hasDepartment, resolveTeacher } from "@/lib/teacher-auth";
 import { checkRateLimitAsync } from "@/lib/rate-limiter";
 
 /**
@@ -11,10 +12,15 @@ import { checkRateLimitAsync } from "@/lib/rate-limiter";
  */
 const ID = /^[\w-]{1,80}$/;
 
-async function canWatch(uid: string, role: string, courseId: string) {
+async function canWatch(user: ServerUser, courseId: string) {
+    const { uid, role } = user;
     const course = await adminDb.doc(`courses/${courseId}`).get();
     if (!course.exists) return null;
     if (role === "admin" || course.data()?.instructor_id === uid) return course;
+    if (role === "teacher_assistant") {
+        const team = await resolveTeacher(user);
+        return team && hasDepartment(team, "content") && course.data()?.instructor_id === team.uid ? course : null;
+    }
     const enr = await adminDb.collection("enrollments").doc(`${uid}_${courseId}`).get();
     return enr.exists && enr.data()?.status === "active" ? course : null;
 }
@@ -35,7 +41,7 @@ export async function GET(request: Request) {
     const courseId = searchParams.get("courseId") || "";
     const lessonId = searchParams.get("lessonId") || "";
     if (!ID.test(courseId) || !ID.test(lessonId)) return NextResponse.json({ error: "طلب غير صالح" }, { status: 400 });
-    if (!(await canWatch(user.uid, user.role, courseId))) return NextResponse.json({ error: "غير مصرح" }, { status: 403 });
+    if (!(await canWatch(user, courseId))) return NextResponse.json({ error: "غير مصرح" }, { status: 403 });
     const p = await adminDb.doc(`video_question_progress/${user.uid}_${lessonId}`).get();
     return NextResponse.json({ solved: Object.keys(p.data()?.solved || {}) });
 }
@@ -55,7 +61,7 @@ export async function POST(request: Request) {
     if (!ID.test(courseId) || !ID.test(lessonId) || !ID.test(qid) || !Number.isInteger(answer)) {
         return NextResponse.json({ error: "طلب غير صالح" }, { status: 400 });
     }
-    const course = await canWatch(user.uid, user.role, courseId);
+    const course = await canWatch(user, courseId);
     if (!course) return NextResponse.json({ error: "غير مصرح" }, { status: 403 });
     if (!findQuestion(course, lessonId, qid)) return NextResponse.json({ error: "السؤال غير موجود" }, { status: 404 });
 

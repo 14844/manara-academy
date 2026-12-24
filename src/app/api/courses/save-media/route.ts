@@ -1,9 +1,10 @@
 import { adminDb } from "@/lib/firebase/admin";
 import { NextResponse } from "next/server";
-import { getServerAuth, getActiveServerAuth, logRouteFailure } from "@/lib/server-auth";
+import { logRouteFailure } from "@/lib/server-auth";
+import { getTeacherAuth } from "@/lib/teacher-auth";
+import { logTeacher } from "@/lib/teacher-log";
 import { BUNNY_GUID_RE, extractStoragePath, isCourseScopedPath } from "@/lib/media-security";
 import { SUPABASE_BUCKET } from "@/lib/supabase/admin";
-import { logServerActivity } from "@/lib/server-activity-logger";
 
 /**
  * POST /api/courses/save-media
@@ -14,12 +15,12 @@ import { logServerActivity } from "@/lib/server-activity-logger";
  */
 export async function POST(request: Request) {
     try {
-        const user = await getActiveServerAuth(request);
+        const user = await getTeacherAuth(request, "content", { admin: true });
 
         const body = await request.json().catch(() => ({}));
         const { courseId, modules, courseDetails } = body;
 
-        if (!user || user.status === "blocked" || user.status === "suspended") {
+        if (!user) {
             return NextResponse.json({ error: "غير مصرح لك بتعديل هذا الكورس" }, { status: 401 });
         }
 
@@ -171,22 +172,14 @@ export async function POST(request: Request) {
 
         await batch.commit();
 
-        await logServerActivity({
-            action: "course_media_updated",
-            category: "course",
-            title: `تحديث كورس (${courseData?.title || courseId})`,
-            description: `قام ${user.role === "admin" ? "المسؤول" : "المحاضر"} "${user.profile?.full_name || user.email}" بتحديث محتوى ووسائط كورس "${courseData?.title || courseId}"`,
-            status: "success",
-            user_id: user.uid,
-            user_name: user.profile?.full_name || user.email || "محاضر",
-            user_email: user.email || "",
-            user_role: (user.role as any) || "instructor",
-            metadata: {
-                course_id: courseId,
-                course_title: courseData?.title || courseId,
-                modules_count: modules?.length || 0,
-            }
-        }).catch(() => {});
+        await logTeacher(user, {
+            dept: "content",
+            action: "course_content_updated",
+            title: "تعديل محتوى كورس",
+            description: `"${courseData?.title || courseId}": ${contentChanges(courseData, courseUpdates)}`,
+            target_id: courseId,
+            target_name: courseData?.title || courseId,
+        }, request);
 
         return NextResponse.json({
             success: true,
@@ -218,8 +211,8 @@ export async function GET(request: Request) {
             return NextResponse.json({ error: "معرّف الكورس غير صالح" }, { status: 400 });
         }
 
-        const user = await getServerAuth(request);
-        if (!user || user.status === "blocked" || user.status === "suspended") {
+        const user = await getTeacherAuth(request, "content", { admin: true });
+        if (!user) {
             return NextResponse.json({ error: "غير مصرح لك" }, { status: 401 });
         }
 
@@ -294,6 +287,26 @@ export async function GET(request: Request) {
         console.error("GET course media error:", error);
         return NextResponse.json({ error: error.message || "حدث خطأ أثناء تحميل بيانات الكورس" }, { status: 500 });
     }
+}
+
+/** What changed in the course, in words, for the teacher's log. */
+function contentChanges(before: any, after: any): string {
+    const lessons = (mods: any) => new Map<string, any>((mods || []).flatMap((m: any) => m.lessons || []).map((l: any) => [String(l.id), l]));
+    const was = lessons(before.modules);
+    const now = lessons(after.modules);
+    const names = (list: any[]) => list.slice(0, 5).map((l) => l.title || "بدون اسم").join("، ") + (list.length > 5 ? ` و${list.length - 5} كمان` : "");
+    const added = [...now].filter(([id]) => !was.has(id)).map(([, l]) => l);
+    const removed = [...was].filter(([id]) => !now.has(id)).map(([, l]) => l);
+    const questions = (l: any) => JSON.stringify([l.questions || [], l.video_questions || []]);
+    const asked = [...now].filter(([id, l]) => was.has(id) && questions(was.get(id)) !== questions(l)).map(([, l]) => l);
+    const parts = [
+        added.length ? `أضاف ${names(added)}` : "",
+        removed.length ? `شال ${names(removed)}` : "",
+        asked.length ? `عدّل أسئلة ${names(asked)}` : "",
+        after.title !== undefined && after.title !== before.title ? `غيّر الاسم لـ "${after.title}"` : "",
+        after.price !== undefined && after.price !== before.price ? `غيّر السعر من ${before.price ?? 0} لـ ${after.price} ج.م` : "",
+    ].filter(Boolean);
+    return parts.length ? parts.join(" • ") : "حفظ تعديلات على الدروس أو البيانات";
 }
 
 /** In-video questions: max 30 per lesson, 2-6 options, sorted by time. */

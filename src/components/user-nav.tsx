@@ -71,11 +71,12 @@ export function UserNav() {
                 </DropdownMenuLabel>
                 <DropdownMenuSeparator />
                 <DropdownMenuGroup className="p-1">
-                    <DropdownMenuItem asChild className="cursor-pointer rounded-lg">
+                    {/* team members have no profile page: the teacher manages their account */}
+                    {profile?.role !== 'teacher_assistant' && <DropdownMenuItem asChild className="cursor-pointer rounded-lg">
                         <Link href={profile?.role === 'instructor' ? '/instructor/settings' : profile?.role === 'admin' ? '/admin/settings' : isBackofficeRole(profile?.role) ? '/admin' : '/profile/edit'}>
                             الملف الشخصي
                         </Link>
-                    </DropdownMenuItem>
+                    </DropdownMenuItem>}
                     <DropdownMenuItem asChild className="cursor-pointer rounded-lg">
                         <Link href={getHomeRouteForRole(profile?.role)}>
                             لوحة التحكم

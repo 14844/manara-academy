@@ -7,8 +7,7 @@ import Link from "next/link"
 import { useState, useEffect } from "react"
 import { useParams, useRouter } from "next/navigation"
 import { auth, db } from "@/lib/firebase/config"
-import { collection, query, where, getDocs, doc, getDoc, deleteDoc, updateDoc, Timestamp } from "firebase/firestore"
-import { onAuthStateChanged } from "firebase/auth"
+import { teacherData, useTeacher } from "@/components/instructor/teacher-context"
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import {
@@ -54,7 +53,9 @@ export default function StudentProfilePage() {
     const router = useRouter()
     const [isLoading, setIsLoading] = useState(true)
     const [isActionLoading, setIsActionLoading] = useState(false)
-    const [instructor, setInstructor] = useState<any>(null)
+    const { can } = useTeacher()
+    const [kickOpen, setKickOpen] = useState(false)
+    const [kickReason, setKickReason] = useState("")
     const [studentProfile, setStudentProfile] = useState<any>(null)
     const [enrollments, setEnrollments] = useState<any[]>([])
     const [submissions, setSubmissions] = useState<any[]>([])
@@ -82,15 +83,7 @@ export default function StudentProfilePage() {
     }, [studentId])
 
     useEffect(() => {
-        const unsubscribe = onAuthStateChanged(auth, (user) => {
-            if (user) {
-                setInstructor(user)
-                fetchStudentData(user.uid)
-            } else {
-                router.push("/login")
-            }
-        })
-        return () => unsubscribe()
+        fetchStudentData()
     }, [studentId])
 
     const openGradingSheet = async (sub: any) => {
@@ -103,10 +96,8 @@ export default function StudentProfilePage() {
 
         // Fetch original exam/lesson data to get the questions
         try {
-            const courseRef = doc(db, "courses", sub.course_id)
-            const courseSnap = await getDoc(courseRef)
-            if (courseSnap.exists()) {
-                const courseData = courseSnap.data()
+            const courseData = instructorCourses.get(sub.course_id)
+            if (courseData) {
                 const lesson = courseData.modules?.flatMap((m: any) => m.lessons).find((l: any) => String(l.id) === String(sub.lesson_id))
                 if (lesson && lesson.questions) {
                     setCurrentExamData(lesson)
@@ -146,7 +137,7 @@ export default function StudentProfilePage() {
 
             toast.success(`تم حفظ التصحيح! الدرجة النهائية ${data.score}%`)
             setIsGradingSheetOpen(false)
-            fetchStudentData(instructor?.uid) // Refresh data
+            fetchStudentData()
         } catch (error: any) {
             console.error("Error saving grades:", error)
             toast.error(error?.message || "حدث خطأ أثناء حفظ التصحيح")
@@ -155,7 +146,7 @@ export default function StudentProfilePage() {
         }
     }
 
-    async function fetchStudentData(instructorId: string) {
+    async function fetchStudentData() {
         setIsLoading(true)
         try {
             // 1. Fetch Student Profile
@@ -168,13 +159,6 @@ export default function StudentProfilePage() {
                 }
             } catch {}
 
-            if (!studentData) {
-                const profileSnap = await getDoc(doc(db, "profiles", studentId as string))
-                if (profileSnap.exists()) {
-                    studentData = profileSnap.data()
-                }
-            }
-
             if (studentData) {
                 setStudentProfile(studentData)
             } else {
@@ -184,9 +168,9 @@ export default function StudentProfilePage() {
             }
 
             // 2. Fetch Instructor Courses to filter data
-            const coursesQ = query(collection(db, "courses"), where("instructor_id", "==", instructorId))
-            const coursesSnap = await getDocs(coursesQ)
-            const coursesMap = new Map<string, any>(coursesSnap.docs.map(doc => [doc.id, { id: doc.id, ...doc.data() }]))
+            const student = String(studentId)
+            const [courses, enrRows, allSubs] = await Promise.all([teacherData("courses"), teacherData("enrollments", { student }), teacherData("submissions", { student })])
+            const coursesMap = new Map<string, any>(courses.map((c) => [c.id, c]))
             setInstructorCourses(coursesMap)
             const courseIds = Array.from(coursesMap.keys())
 
@@ -198,27 +182,13 @@ export default function StudentProfilePage() {
             }
 
             // 3. Fetch Enrollments for this student in these courses
-            const enrollmentsQ = query(
-                collection(db, "enrollments"),
-                where("instructor_id", "==", instructorId),
-                where("student_id", "==", studentId)
-            )
-            const enrollmentsSnap = await getDocs(enrollmentsQ)
-            setEnrollments(enrollmentsSnap.docs.filter(doc => coursesMap.has(doc.data().course_id)).map(doc => ({
-                id: doc.id,
-                ...doc.data(),
-                ...(({ done, total, percent }) => ({ done, total, progress: percent }))(courseProgress(coursesMap.get(doc.data().course_id), doc.data().completed_lessons)),
-                courseTitle: coursesMap.get(doc.data().course_id)?.title || "كورس غير معروف"
+            setEnrollments(enrRows.filter((e) => coursesMap.has(e.course_id)).map((e) => ({
+                ...e,
+                ...(({ done, total, percent }) => ({ done, total, progress: percent }))(courseProgress(coursesMap.get(e.course_id), e.completed_lessons)),
+                courseTitle: coursesMap.get(e.course_id)?.title || "كورس غير معروف"
             })))
 
             // 4. Fetch Submissions
-            const subsQ = query(
-                collection(db, "submissions"),
-                where("instructor_id", "==", instructorId),
-                where("student_id", "==", studentId)
-            )
-            const subsSnap = await getDocs(subsQ)
-            const allSubs = subsSnap.docs.map(doc => ({ ...(doc.data() as any), id: doc.id }))
             // Filter submissions to only those belonging to instructor's courses
             setSubmissions(allSubs.filter(s => courseIds.includes(s.course_id)))
 
@@ -231,14 +201,12 @@ export default function StudentProfilePage() {
     }
 
     const handleKick = async () => {
-        if (!window.confirm("هل أنت متأكد من استبعاد الطالب من جميع كورساتك؟ لا يمكن التراجع عن هذا الإجراء.")) return
-
         setIsActionLoading(true)
         try {
             const res = await fetch("/api/instructor/students/kick", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ studentId: studentId as string }),
+                body: JSON.stringify({ studentId: studentId as string, reason: kickReason }),
             })
 
             const data = await res.json().catch(() => ({}))
@@ -302,7 +270,7 @@ export default function StudentProfilePage() {
             if (data.warnNoPhone) toast.warning("رقم موبايلك مش مسجل في البروفايل، فالطالب مش هيقدر يتواصل معاك على واتساب")
             setHoldOpen(false)
             setHoldText("")
-            if (instructor?.uid) fetchStudentData(instructor.uid)
+            fetchStudentData()
         } catch (error: any) {
             toast.error(error.message || "حدث خطأ")
         } finally {
@@ -370,7 +338,7 @@ export default function StudentProfilePage() {
                         </div>
                     </div>
                 </div>
-                <div className="flex gap-3 flex-wrap">
+                {can("students") && <div className="flex gap-3 flex-wrap">
                     {onHold ? (
                         <Button variant="outline" className="gap-2 px-6 rounded-xl border-emerald-500 text-emerald-600 hover:bg-emerald-50" onClick={() => handleHold("release")} disabled={isActionLoading}>
                             <PlayCircle className="h-4 w-4" />
@@ -382,11 +350,11 @@ export default function StudentProfilePage() {
                             استبعاد الطالب مؤقتاً
                         </Button>
                     )}
-                    <Button variant="destructive" className="gap-2 px-6 rounded-xl hover:shadow-lg transition-all" onClick={handleKick} disabled={isActionLoading}>
-                        {isActionLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <UserMinus className="h-4 w-4" />}
+                    <Button variant="destructive" className="gap-2 px-6 rounded-xl hover:shadow-lg transition-all" onClick={() => setKickOpen(true)} disabled={isActionLoading || enrollments.length === 0}>
+                        <UserMinus className="h-4 w-4" />
                         استبعاد من الكورسات
                     </Button>
-                </div>
+                </div>}
             </div>
 
             {/* Stats Grid */}
@@ -519,7 +487,7 @@ export default function StudentProfilePage() {
                                         </div>
                                     ))}
                                     {studentLog.requests.map((r) => (
-                                        <Link key={r.id} href={`/instructor/requests/${r.id}`} className="p-4 flex items-start justify-between gap-3 text-sm hover:bg-muted/30">
+                                        <Link key={r.id} href={can("support") ? `/instructor/requests/${r.id}` : "#"} aria-disabled={!can("support")} className="p-4 flex items-start justify-between gap-3 text-sm hover:bg-muted/30">
                                             <div>
                                                 <div className="font-bold">طلب دعم #{r.number} — {r.course_title}</div>
                                                 <div className="text-xs text-muted-foreground mt-0.5">حوّله {r.transferred_by_name || "دعم المنصة"} • {new Date(r.transferred_at).toLocaleDateString("ar-EG")}</div>
@@ -579,10 +547,10 @@ export default function StudentProfilePage() {
                                                     {sub.needs_grading ? (
                                                         <div className="flex flex-col items-end gap-2">
                                                             <Badge className="bg-blue-600 animate-pulse text-[10px] px-3 py-1">في انتظار التصحيح</Badge>
-                                                            <Button size="sm" variant="outline" className="h-8 gap-1 text-xs border-blue-200 text-blue-700 hover:bg-blue-50" onClick={() => openGradingSheet(sub)}>
+                                                            {can("grading") && <Button size="sm" variant="outline" className="h-8 gap-1 text-xs border-blue-200 text-blue-700 hover:bg-blue-50" onClick={() => openGradingSheet(sub)}>
                                                                 <FileText className="h-3 w-3" />
                                                                 تصحيح الآن
-                                                            </Button>
+                                                            </Button>}
                                                         </div>
                                                     ) : (
                                                         <div className={`text-2xl font-black px-4 py-1.5 rounded-2xl ${sub.score >= 50 ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'}`}>
@@ -715,6 +683,28 @@ export default function StudentProfilePage() {
                             استبعاد مؤقت
                         </Button>
                         <Button variant="outline" onClick={() => setHoldOpen(false)}>
+                            إلغاء
+                        </Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
+
+            <Dialog open={kickOpen} onOpenChange={setKickOpen}>
+                <DialogContent className="font-arabic" dir="rtl">
+                    <DialogHeader>
+                        <DialogTitle>استبعاد {studentProfile?.full_name} من كل الكورسات</DialogTitle>
+                        <DialogDescription>الطالب هيخرج من كل كورسات المدرس. لو المشكلة مؤقتة استخدم &quot;استبعاد مؤقت&quot;.</DialogDescription>
+                    </DialogHeader>
+                    <div className="space-y-2">
+                        <Label>السبب (بيتسجل في سجل التيم)</Label>
+                        <Textarea value={kickReason} onChange={(e) => setKickReason(e.target.value)} maxLength={300} placeholder="مثلاً: بينشر فيديوهات الكورس بره المنصة" />
+                    </div>
+                    <DialogFooter className="gap-2">
+                        <Button variant="destructive" onClick={handleKick} disabled={isActionLoading || kickReason.trim().length < 3}>
+                            {isActionLoading && <Loader2 className="h-4 w-4 animate-spin ml-2" />}
+                            استبعاد من الكورسات
+                        </Button>
+                        <Button variant="outline" onClick={() => setKickOpen(false)}>
                             إلغاء
                         </Button>
                     </DialogFooter>

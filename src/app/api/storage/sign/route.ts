@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { BUNNY_CONFIG } from "@/lib/bunny/config"
 import { getServerAuth } from "@/lib/server-auth"
 import { canReviewCourseContent } from "@/lib/media-security"
+import { hasDepartment, resolveTeacher } from "@/lib/teacher-auth"
 import { adminDb } from "@/lib/firebase/admin"
 import { checkRateLimitAsync } from "@/lib/rate-limiter"
 import { PDFDocument, StandardFonts, rgb, degrees } from "pdf-lib"
@@ -118,7 +119,8 @@ async function respondAsset(
         headers['Content-Disposition'] = `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(safeName)}`
     }
 
-    logServerActivity({
+    // a teacher side opening its own files is not platform business
+    if (user.role !== "instructor" && user.role !== "teacher_assistant") logServerActivity({
         action: download ? "file_downloaded" : "file_viewed",
         category: "course",
         title: download ? "تحميل ملف تعليمي" : "استعراض ملف تعليمي",
@@ -191,6 +193,10 @@ export async function GET(request: NextRequest) {
             const reqCourseId = searchParams.get('courseId')
             // Content reviewers: read-only view of course content without enrollment (all other checks still apply)
             const isContentReviewer = canReviewCourseContent(user)
+            // A team member opens his teacher's course files (content) or question images (content / grading / students)
+            const team = user.role === "teacher_assistant" ? await resolveTeacher(user) : null
+            const filesUid = !team ? user.uid : hasDepartment(team, "content") ? team.uid : ""
+            const questionsUid = !team ? user.uid : hasDepartment(team, ["content", "grading", "students"]) ? team.uid : ""
 
             if (cleanPath.startsWith('courses/') || cleanPath.startsWith('files/courses/') || cleanPath.startsWith('videos/courses/')) {
                 let courseId = ""
@@ -211,14 +217,14 @@ export async function GET(request: NextRequest) {
                     return new NextResponse("Course not found", { status: 404 })
                 }
 
-                const isCourseInstructor = courseDoc.data()?.instructor_id === user.uid
+                const isCourseInstructor = courseDoc.data()?.instructor_id === filesUid
                 if (!isCourseInstructor && !isContentReviewer) {
                     const enrollmentDoc = await adminDb.collection("enrollments").doc(`${user.uid}_${courseId}`).get()
                     if (!enrollmentDoc.exists || enrollmentDoc.data()?.status !== "active") {
                         return new NextResponse("Forbidden: ليس لديك اشتراك نشط في هذا الكورس", { status: 403 })
                     }
                 }
-            } else if (cleanPath.startsWith(`instructor_${user.uid}_`) || cleanPath.startsWith(`files/instructor_${user.uid}/`) || cleanPath.startsWith(`videos/instructor_${user.uid}/`)) {
+            } else if (filesUid && (cleanPath.startsWith(`instructor_${filesUid}_`) || cleanPath.startsWith(`files/instructor_${filesUid}/`) || cleanPath.startsWith(`videos/instructor_${filesUid}/`))) {
                 // Instructor accessing their own uploaded assets
             } else if (cleanPath.startsWith('instructor_') || cleanPath.startsWith('files/instructor_') || cleanPath.startsWith('videos/instructor_')) {
                 // Must specify courseId and be actively enrolled in THAT specific course
@@ -283,7 +289,7 @@ export async function GET(request: NextRequest) {
                 if (!uploaderUid) {
                     return new NextResponse("Forbidden", { status: 403 })
                 }
-                if (uploaderUid !== user.uid) {
+                if (uploaderUid !== questionsUid) {
                     if (!reqCourseId || !/^[\w-]+$/.test(reqCourseId)) {
                         return new NextResponse("Forbidden: يجب تحديد معرّف الكورس للوصول إلى هذا الملف", { status: 403 })
                     }
@@ -292,7 +298,7 @@ export async function GET(request: NextRequest) {
                     if (!qCourse || qCourse.instructor_id !== uploaderUid || !JSON.stringify(qCourse.modules || []).includes(cleanPath)) {
                         return new NextResponse("Forbidden: الملف لا ينتمي إلى الكورس المحدد", { status: 403 })
                     }
-                    const isQCourseInstructor = qCourse.instructor_id === user.uid
+                    const isQCourseInstructor = qCourse.instructor_id === questionsUid
                     if (!isQCourseInstructor && !isContentReviewer) {
                         const enrSnap = await adminDb.collection("enrollments").doc(`${user.uid}_${reqCourseId}`).get()
                         if (!enrSnap.exists || enrSnap.data()?.status !== "active") {

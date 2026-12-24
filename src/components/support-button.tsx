@@ -24,10 +24,11 @@ interface ChatMessage {
     time: string
     by_name?: string | null
     by_team?: string | null
+    by_member?: boolean
     image?: string | null
 }
 type ChatState = "bot" | "ticket" | "closed"
-type ServerChat = { state: ChatState; intake: Intake | null; ticket_number: number | null; agent_name: string | null; can_rate?: boolean; rating?: number | null; messages: { role: Role; text: string; at: number; by_name: string | null; by_team?: string | null; image?: string | null }[] }
+type ServerChat = { state: ChatState; intake: Intake | null; ticket_number: number | null; agent_name: string | null; can_rate?: boolean; rating?: number | null; messages: { role: Role; text: string; at: number; by_name: string | null; by_team?: string | null; by_member?: boolean; image?: string | null }[] }
 
 const TEACHER_SUGGESTIONS = [
     "إزاي أعمل كورس جديد؟ 🧑‍🏫",
@@ -214,7 +215,7 @@ export function SupportButton() {
         setTicketNo(c.ticket_number)
         setAgentName(c.agent_name)
         setRate((r) => ({ ...r, can: !!c.can_rate, done: c.rating || 0 }))
-        const list: ChatMessage[] = c.messages.map((m, k) => ({ id: `s${k}_${m.at}`, role: m.role, text: m.text, time: fmtTime(m.at), by_name: m.by_name, by_team: m.by_team || null, image: m.image || null }))
+        const list: ChatMessage[] = c.messages.map((m, k) => ({ id: `s${k}_${m.at}`, role: m.role, text: m.text, time: fmtTime(m.at), by_name: m.by_name, by_team: m.by_team || null, by_member: m.by_member, image: m.image || null }))
         if (list.length > lastCount.current && lastCount.current > 0 && !openRef.current && list.slice(lastCount.current).some((m) => m.role === "agent" || m.role === "system")) setUnread(true)
         lastCount.current = list.length
         setMessages([WELCOME, ...(i ? [greeting(i)] : []), ...list])
@@ -427,6 +428,9 @@ export function SupportButton() {
     }
     const alertMsg = (text: string) => setMessages((p) => [...p, { id: String(Date.now()), role: "system", text, time: fmtTime() }])
 
+    // a teacher's team member asks his teacher; platform support talks to the teacher only
+    if (role === "teacher_assistant") return null
+
     return (
         <div className="fixed bottom-6 right-6 z-50 flex flex-col items-end gap-4 animate-in fade-in slide-in-from-bottom-4 duration-500 font-arabic">
             <Popover open={isOpen} onOpenChange={setIsOpen}>
@@ -594,7 +598,7 @@ export function SupportButton() {
                                                           : "bg-muted/70 dark:bg-zinc-900 border border-border/80 text-foreground rounded-tl-xs shadow-xs"
                                                 }`}
                                             >
-                                                {msg.role === "agent" && <div className="text-[10px] font-black text-sky-700 dark:text-sky-300 mb-1">{msg.by_team === "instructor" ? `مستر ${msg.by_name}` : `${msg.by_name} • دعم المنصة`}</div>}
+                                                {msg.role === "agent" && <div className="text-[10px] font-black text-sky-700 dark:text-sky-300 mb-1">{msg.by_member ? msg.by_name : msg.by_team === "instructor" ? `مستر ${msg.by_name}` : `${msg.by_name} • دعم المنصة`}</div>}
                                                 {msg.image ? (
                                                     <a href={`/api/support/image?path=${encodeURIComponent(msg.image)}&sid=${getSid()}`} target="_blank" rel="noopener noreferrer">
                                                         {/* eslint-disable-next-line @next/next/no-img-element */}

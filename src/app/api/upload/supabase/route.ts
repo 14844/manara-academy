@@ -3,6 +3,8 @@ import { supabaseAdmin, SUPABASE_BUCKET, SUPABASE_PUBLIC_BUCKET } from "@/lib/su
 import { getActiveServerAuth, logAccessDenied, logActor, logRouteFailure } from "@/lib/server-auth"
 import { logServerActivity } from "@/lib/server-activity-logger"
 import { isStaffRole } from "@/lib/permissions"
+import { hasDepartment, resolveTeacher } from "@/lib/teacher-auth"
+import { logTeacher } from "@/lib/teacher-log"
 import { checkCourseOwnership, detectImageMime, normalizeImageMime, withImageExtension } from "@/lib/media-security"
 
 export const runtime = 'nodejs'
@@ -36,8 +38,9 @@ const ALLOWED_TYPES: Record<string, string[]> = {
 }
 
 export async function POST(request: NextRequest) {
-    const user = await getActiveServerAuth(request)
-    if (!user) {
+    const signedIn = await getActiveServerAuth(request)
+    let user = signedIn
+    if (!user || !signedIn) {
         return NextResponse.json({ error: "يجب تسجيل الدخول أولاً" }, { status: 401 })
     }
     if (user.status === "blocked" || user.status === "suspended") {
@@ -56,6 +59,14 @@ export async function POST(request: NextRequest) {
     }
 
     // Role-based permissions matrix
+    // Teacher's team: course files go in as the teacher's own (content department only); a member's photo stays his
+    const teacher = rawFolder !== "avatars" && (user.role === "teacher_assistant" || user.role === "instructor") ? await resolveTeacher(user) : null
+    if (user.role === "teacher_assistant" && rawFolder !== "avatars") {
+        if (!teacher || !hasDepartment(teacher, "content")) {
+            return NextResponse.json({ error: "غير مصرح لك برفع الملفات في هذا القسم" }, { status: 403 })
+        }
+        user = teacher
+    }
     if (user.role === "student") {
         // Students are strictly limited to payment proofs and avatars
         if (rawFolder !== "avatars" && rawFolder !== "payment_proofs") {
@@ -193,7 +204,7 @@ export async function POST(request: NextRequest) {
                 title: "فشل رفع ملف",
                 description: `تعذر رفع الملف "${finalFileName}" إلى مجلد ${rawFolder}`,
                 error: uploadError.message,
-                user,
+                user: signedIn,
                 metadata: { folder: rawFolder, course_id: courseId || null },
             })
             return NextResponse.json({ error: `فشل الرفع لمساحة التخزين: ${uploadError.message}` }, { status: 500 })
@@ -214,7 +225,8 @@ export async function POST(request: NextRequest) {
             finalUrl = storagePath
         }
 
-        await logServerActivity({
+        if (teacher) await logTeacher(teacher, { dept: "content", action: "file_uploaded", title: "رفع ملف", description: `رفع "${finalFileName}" (${rawFolder === "videos" ? "فيديو" : rawFolder === "files" ? "ملف" : "صورة"})`, target_id: courseId || undefined }, request)
+        else await logServerActivity({
             action: "file_uploaded",
             category: rawFolder === "payment_proofs" ? "financial" : (rawFolder === "videos" || rawFolder === "files" || rawFolder === "questions" || rawFolder === "thumbnails" ? "course" : "client"),
             title: rawFolder === "payment_proofs" ? "رفع إيصال شحن" : rawFolder === "avatars" ? "رفع صورة شخصية" : "رفع ملف",
@@ -239,7 +251,7 @@ export async function POST(request: NextRequest) {
             title: "فشل رفع ملف",
             description: "تعذر رفع ملف إلى مساحة التخزين (Supabase)",
             error: err,
-            user,
+            user: signedIn,
         })
         return NextResponse.json({ error: "خطأ داخلي أثناء معالجة الرفع" }, { status: 500 })
     }

@@ -1,11 +1,9 @@
 "use client"
 
 import { useState, useEffect } from "react"
-import { auth, db } from "@/lib/firebase/config"
-import { collection, query, where, getDocs, orderBy } from "firebase/firestore"
+import { teacherData, useTeacher } from "@/components/instructor/teacher-context"
 import { escapeHtml } from "@/lib/escape-html"
 import { PLAN_LIST, formatRate } from "@/lib/plans"
-import { onAuthStateChanged } from "firebase/auth"
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
 import {
     Users,
@@ -44,31 +42,20 @@ export default function InstructorAnalyticsPage() {
     const [recentEnrollments, setRecentEnrollments] = useState<any[]>([])
     const [couponUsages, setCouponUsages] = useState<any[]>([])
 
-    const [user, setUser] = useState<any>(null)
+    const { me } = useTeacher()
 
     useEffect(() => {
-        const unsubscribe = onAuthStateChanged(auth, async (u) => {
-            setUser(u)
-            if (u) {
-                fetchAnalytics(u.uid)
-            }
-        })
-        return () => unsubscribe()
+        fetchAnalytics()
     }, [])
 
-    async function fetchAnalytics(instructorId: string) {
+    async function fetchAnalytics() {
         setIsLoading(true)
         try {
             // 1. Fetch Courses
-            const coursesQ = query(collection(db, "courses"), where("instructor_id", "==", instructorId))
-            const coursesSnap = await getDocs(coursesQ)
-            const courses = coursesSnap.docs.map(doc => ({ id: doc.id, ...doc.data() }))
+            const [courses, rows] = await Promise.all([teacherData("courses"), teacherData("enrollments")])
 
             // 2. Fetch Enrollments
-            const enrollmentsQ = query(collection(db, "enrollments"), where("instructor_id", "==", instructorId))
-            const enrollmentsSnap = await getDocs(enrollmentsQ)
-            const enrollments = enrollmentsSnap.docs
-                .map(doc => ({ id: doc.id, ...doc.data() }))
+            const enrollments = rows
                 .sort((a: any, b: any) => {
                     const dateA = a.enrolled_at ? new Date(a.enrolled_at).getTime() : 0
                     const dateB = b.enrolled_at ? new Date(b.enrolled_at).getTime() : 0
@@ -152,7 +139,7 @@ export default function InstructorAnalyticsPage() {
         printWindow.document.write(`
             <html>
                 <head>
-                    <title>تقرير الأداء المالي - ${escapeHtml(user?.displayName || "محاضر")}</title>
+                    <title>تقرير الأداء المالي - ${escapeHtml(me?.instructorName || "محاضر")}</title>
                     <style>
                         body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; direction: rtl; padding: 40px; color: #333; }
                         .header { text-align: center; border-bottom: 3px solid #f0f0f0; margin-bottom: 30px; padding-bottom: 20px; }
@@ -169,7 +156,7 @@ export default function InstructorAnalyticsPage() {
                 <body>
                     <div class="header">
                         <h1>تقرير الأداء والتحليلات المالية</h1>
-                        <p>اسم المحاضر: ${escapeHtml(user?.displayName || "غير متوفر")}</p>
+                        <p>اسم المحاضر: ${escapeHtml(me?.instructorName || "غير متوفر")}</p>
                         <p>تاريخ استخراج التقرير: ${new Date().toLocaleDateString('ar-EG')}</p>
                     </div>
 

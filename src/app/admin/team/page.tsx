@@ -75,7 +75,7 @@ interface LookupUser {
     is_self: boolean
 }
 
-const ALL_ROLES = Object.keys(ROLE_LABELS) as UserRole[]
+const ALL_ROLES = (Object.keys(ROLE_LABELS) as UserRole[]).filter((r) => r !== "teacher_assistant")
 const TEAM_ASSIGNABLE_ROLES: UserRole[] = [...STAFF_ROLES, "admin"]
 
 const CATEGORY_LABELS: Record<string, string> = {

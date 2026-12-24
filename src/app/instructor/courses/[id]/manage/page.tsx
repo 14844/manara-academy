@@ -2,8 +2,7 @@
 
 import { useState, useEffect } from "react"
 import { useParams, useRouter } from "next/navigation"
-import { auth, db } from "@/lib/firebase/config"
-import { doc, getDoc, updateDoc } from "firebase/firestore"
+import { auth } from "@/lib/firebase/config"
 import { onAuthStateChanged } from "firebase/auth"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
@@ -81,16 +80,9 @@ export default function ManageCoursePage() {
                 }
             }
 
-            // Fallback to client Firestore
-            const docSnap = await getDoc(doc(db, "courses", id as string))
-            if (docSnap.exists()) {
-                const data = docSnap.data()
-                setCourse(data)
-                setModules(data.modules || [])
-            } else {
-                toast.error("الكورس غير موجود")
-                router.push("/instructor")
-            }
+            const failed = await res.json().catch(() => ({}))
+            toast.error(failed.error || "الكورس ما حمّلش، جرّب تاني")
+            router.push("/instructor/courses")
         } catch (error) {
             console.error("Error fetching course:", error)
         } finally {

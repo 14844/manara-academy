@@ -4,9 +4,7 @@ import { AnswerView } from "@/components/math/answer-view"
 import { PasteFlag } from "@/components/courses/paste-flag"
 
 import { useState, useEffect } from "react"
-import { auth, db } from "@/lib/firebase/config"
-import { collection, query, where, getDocs, doc, getDoc, updateDoc, Timestamp } from "firebase/firestore"
-import { onAuthStateChanged } from "firebase/auth"
+import { teacherData } from "@/components/instructor/teacher-context"
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
@@ -22,7 +20,6 @@ import {
     AlertCircle
 } from "lucide-react"
 import { toast } from "sonner"
-import { useRouter } from "next/navigation"
 import {
     Sheet,
     SheetContent,
@@ -37,9 +34,7 @@ import { TablePageSkeleton } from "@/components/skeletons"
 import { dateMs, formatDateTime } from "@/lib/utils"
 
 export default function InstructorGradingPage() {
-    const router = useRouter()
     const [isLoading, setIsLoading] = useState(true)
-    const [instructor, setInstructor] = useState<any>(null)
     const [pendingSubmissions, setPendingSubmissions] = useState<any[]>([])
     const [coursesMap, setCoursesMap] = useState<Map<string, any>>(new Map())
     const [studentProfiles, setStudentProfiles] = useState<Map<string, any>>(new Map())
@@ -53,25 +48,15 @@ export default function InstructorGradingPage() {
     const [isSubmittingGrade, setIsSubmittingGrade] = useState(false)
 
     useEffect(() => {
-        const unsubscribe = onAuthStateChanged(auth, (user) => {
-            if (user) {
-                setInstructor(user)
-                fetchData(user.uid)
-            } else {
-                router.push("/login")
-            }
-        })
-        return () => unsubscribe()
+        fetchData()
     }, [])
 
-    async function fetchData(instructorId: string) {
+    async function fetchData() {
         setIsLoading(true)
         try {
             // 1. Fetch Instructor Courses
-            const coursesQ = query(collection(db, "courses"), where("instructor_id", "==", instructorId))
-            const coursesSnap = await getDocs(coursesQ)
-            const cMap = new Map()
-            coursesSnap.docs.forEach(doc => cMap.set(doc.id, { id: doc.id, ...doc.data() }))
+            const [courses, waiting] = await Promise.all([teacherData("courses"), teacherData("submissions", { pending: "1" })])
+            const cMap = new Map(courses.map((c) => [c.id, c]))
             setCoursesMap(cMap)
             const courseIds = Array.from(cMap.keys())
 
@@ -82,16 +67,7 @@ export default function InstructorGradingPage() {
             }
 
             // 2. Fetch Submissions that need grading
-            // Note: Since courseIds could be > 30, we fetch all where needs_grading == true and filter in memory
-            // unless we prefer multiple queries. For now, in-memory filter is safer for logic simplicity.
-            const submissionsQ = query(
-                collection(db, "submissions"),
-                where("instructor_id", "==", instructorId),
-                where("needs_grading", "==", true)
-            )
-            const subsSnap = await getDocs(submissionsQ)
-            const filteredSubs = subsSnap.docs
-                .map(doc => ({ id: doc.id, ...(doc.data() as any) }))
+            const filteredSubs = waiting
                 .filter(sub => courseIds.includes(sub.course_id))
                 .sort((a: any, b: any) => dateMs(b.submitted_at) - dateMs(a.submitted_at))
 
@@ -110,12 +86,7 @@ export default function InstructorGradingPage() {
             const studentIds = Array.from(new Set(filteredSubs.map(s => s.student_id)))
             const pMap = new Map()
             for (const sId of studentIds) {
-                if (instructorStudentsMap[sId]) {
-                    pMap.set(sId, instructorStudentsMap[sId])
-                } else {
-                    const pDoc = await getDoc(doc(db, "profiles", sId))
-                    if (pDoc.exists()) pMap.set(sId, pDoc.data())
-                }
+                if (instructorStudentsMap[sId]) pMap.set(sId, instructorStudentsMap[sId])
             }
             setStudentProfiles(pMap)
 

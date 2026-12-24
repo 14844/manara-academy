@@ -5,6 +5,9 @@ import { detectImageMime } from "@/lib/media-security";
 import { checkRateLimitAsync, getClientIp } from "@/lib/rate-limiter";
 import { getServerAuth } from "@/lib/server-auth";
 import { hasPermission } from "@/lib/permissions";
+import { hasDepartment, resolveTeacher } from "@/lib/teacher-auth";
+import { supportMembers } from "@/lib/teacher-team";
+import { speaker, teacherActor, teacherHolder } from "@/lib/ticket-actions";
 import { appendChat, chatKey, chats, publicChat, tickets } from "@/lib/support-tickets";
 import { MAX_CHAT_IMAGES } from "@/lib/ticket-categories";
 
@@ -25,6 +28,13 @@ const BOT_NOTE = "أنا الآلي ومبقدرش أقرأ الصور 🙏 اك
 
 const isStaff = (u: any) => !!u && hasPermission(u.role, "tickets.manage");
 
+/** The teacher of the ticket, or a member of his support department. */
+async function teacherSide(user: any, instructorId?: string) {
+    if (!instructorId || (user?.role !== "instructor" && user?.role !== "teacher_assistant")) return null;
+    const teacher = await resolveTeacher(user);
+    return teacher && teacher.uid === instructorId && hasDepartment(teacher, "support") ? teacher : null;
+}
+
 /** POST raw image body. Headers: x-session-id (customer) or x-ticket-id (support / teacher replying with an image). */
 export async function POST(request: Request) {
     const ip = getClientIp(request);
@@ -35,16 +45,17 @@ export async function POST(request: Request) {
 
     // who is sending, and into which chat
     let key = "";
-    let asAgent: { name: string; team: "platform" | "instructor" } | null = null;
+    let asAgent: { by_name: string; by_member?: boolean; by_team: "platform" | "instructor" } | null = null;
     if (ticketId) {
         if (!/^[A-Za-z0-9]{10,40}$/.test(ticketId) || !user) return NextResponse.json({ error: "غير مصرح" }, { status: 403 });
         const t = (await tickets().doc(ticketId).get()).data();
         if (!t?.chat_key || t.status === "closed") return NextResponse.json({ error: "التذكرة مقفولة" }, { status: 400 });
-        const teacher = user.role === "instructor" && t.owner === "instructor" && t.assignee_id === user.uid;
+        const teacher = await teacherSide(user, t.instructor_id);
+        const holds = !!teacher && t.owner === "instructor" && teacherHolder(t, await supportMembers(t.instructor_id))?.uid === user.uid;
         const support = isStaff(user) && t.owner !== "instructor" && t.assignee_id === user.uid;
-        if (!teacher && !support) return NextResponse.json({ error: "اللي ماسك التذكرة بس يقدر يبعت" }, { status: 403 });
+        if (!holds && !support) return NextResponse.json({ error: "اللي ماسك التذكرة بس يقدر يبعت" }, { status: 403 });
         key = t.chat_key;
-        asAgent = { name: user.profile?.full_name || user.email || "الدعم", team: teacher ? "instructor" : "platform" };
+        asAgent = holds ? { ...speaker(teacherActor(teacher!)), by_team: "instructor" } : { by_name: user.profile?.full_name || user.email || "الدعم", by_team: "platform" };
     } else {
         if (!SID.test(sid)) return NextResponse.json({ error: "بيانات غير صالحة" }, { status: 400 });
         key = chatKey(user?.uid, sid);
@@ -68,7 +79,7 @@ export async function POST(request: Request) {
 
     const now = Date.now();
     const lines: any[] = asAgent
-        ? [{ role: "agent", text: "📷 صورة", image: path, by_name: asAgent.name, by_team: asAgent.team }]
+        ? [{ role: "agent", text: "📷 صورة", image: path, ...asAgent }]
         : [{ role: "user", text: "📷 صورة", image: path }];
     if (!asAgent && chat.state !== "ticket") lines.push({ role: "assistant", text: BOT_NOTE });
     const next = await appendChat(key, lines);
@@ -92,9 +103,9 @@ export async function GET(request: Request) {
     const user = await getServerAuth(request).catch(() => null);
 
     let allowed = isStaff(user) || (SID.test(sid) && chatKey(user?.uid, sid) === key);
-    if (!allowed && user?.role === "instructor") {
+    if (!allowed && user) {
         const t = await tickets().where("chat_key", "==", key).limit(1).get();
-        allowed = !t.empty && t.docs[0].data().instructor_id === user.uid;
+        allowed = !t.empty && !!(await teacherSide(user, t.docs[0].data().instructor_id));
     }
     if (!allowed) return new NextResponse("Forbidden", { status: 403 });
 

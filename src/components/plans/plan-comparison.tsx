@@ -20,6 +20,7 @@ export function PlanComparison({ currentPlanId, nextPlanId }: { currentPlanId?: 
     const rows: { label: string; cell: (p: (typeof PLAN_LIST)[number]) => ReactNode }[] = [
         { label: "العمولة", cell: (p) => <span className="font-bold">{formatRate(p.commissionRate)}</span> },
         ...PLAN_FEATURES.map((f) => ({ label: f.label, cell: (p: (typeof PLAN_LIST)[number]) => yes(p.access[f.key]) })),
+        { label: "أعضاء التيم", cell: (p) => (p.teamLimit ? <span className="font-bold">لحد {p.teamLimit}</span> : yes(false)) },
         {
             label: "السعر الشهري",
             cell: (p) => <span className="font-bold">{formatPlanPrice(p.monthlyPrice)}</span>,

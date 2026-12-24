@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server"
-import { getActiveServerAuth, logRouteFailure } from "@/lib/server-auth"
+import { logRouteFailure } from "@/lib/server-auth"
+import { getTeacherAuth } from "@/lib/teacher-auth"
+import { logTeacher } from "@/lib/teacher-log"
 import { adminDb } from "@/lib/firebase/admin"
 import { checkRateLimitAsync } from "@/lib/rate-limiter"
-import { logServerActivity } from "@/lib/server-activity-logger"
 import { loadLesson } from "@/lib/exam-attempts"
 
 const ID = /^[\w-]{1,160}$/
@@ -13,12 +14,12 @@ const ID = /^[\w-]{1,160}$/
  * (the browser never has it, so grading there used to wipe the MCQ marks).
  */
 export async function POST(request: Request) {
-    const user = await getActiveServerAuth(request)
-    if (!user || (user.role !== "instructor" && user.role !== "admin")) {
+    const user = await getTeacherAuth(request, "grading", { admin: true })
+    if (!user) {
         return NextResponse.json({ error: "غير مصرح" }, { status: 403 })
     }
     try {
-        if (!(await checkRateLimitAsync(`grade_${user.uid}`, 60, 60)).success) {
+        if (!(await checkRateLimitAsync(`grade_${user.actor.uid}`, 60, 60)).success) {
             return NextResponse.json({ error: "طلبات كتير، استنى دقيقة" }, { status: 429 })
         }
         const body = (await request.json().catch(() => ({}))) || {}
@@ -61,7 +62,7 @@ export async function POST(request: Request) {
         }
         const score = total > 0 ? Math.round((earned / total) * 100) : 0
         const general = String(body.general || "").trim().slice(0, 1000)
-        const byName = user.profile?.full_name || user.email || "المدرس"
+        const byName = user.actor.name
 
         await ref.update({
             score,
@@ -70,28 +71,25 @@ export async function POST(request: Request) {
             grading_notes,
             grading_general_note: general || null,
             graded_at: new Date().toISOString(),
-            graded_by: user.uid,
+            graded_by: user.actor.uid,
             graded_by_name: byName,
         })
 
-        await logServerActivity(
+        await logTeacher(
+            user,
             {
+                dept: "grading",
                 action: "exam_graded",
-                category: "course",
                 title: "تصحيح امتحان",
-                description: `${byName} صحّح امتحان ${sub.student_name || ""} — الدرجة ${score}%`,
-                status: "success",
-                user_id: user.uid,
-                user_name: byName,
-                user_role: user.role as any,
-                target_user_id: sub.student_id,
-                metadata: { submission_id: submissionId, score, course_id: sub.course_id, lesson_id: String(sub.lesson_id) },
+                description: `"${found.lesson.title || "امتحان"}" في "${found.course.title || "الكورس"}" — ${sub.student_name || "طالب"} أخد ${score}%${snap.data()?.needs_grading === false ? ` (كانت ${snap.data()?.score ?? 0}%)` : ""}`,
+                target_id: sub.student_id,
+                target_name: sub.student_name || undefined,
             },
             request,
         )
         return NextResponse.json({ ok: true, score })
     } catch (error) {
-        await logRouteFailure(request, { action: "exam_grade_failed", category: "course", title: "فشل التصحيح", description: "تعذر حفظ التصحيح", error, user })
+        await logRouteFailure(request, { action: "exam_grade_failed", category: "course", title: "فشل التصحيح", description: "تعذر حفظ التصحيح", error, user: user.real })
         return NextResponse.json({ error: "حصل خطأ" }, { status: 500 })
     }
 }

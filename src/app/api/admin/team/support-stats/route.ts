@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { requirePermission } from "@/lib/server-auth";
 import { tickets } from "@/lib/support-tickets";
+import { platformCredit } from "@/lib/ticket-actions";
 
 /**
  * GET /api/admin/team/support-stats?days=30 — how each support member is doing: tickets handled, how fast they
@@ -64,6 +65,10 @@ export async function GET(request: Request) {
                 m.closed++;
                 if (t.outcome !== "unsolved") m.solved++;
                 if (t.closed_at && (t.assigned_at || t.created_at)) m.resolve.push(t.closed_at - (t.assigned_at || t.created_at));
+            } else if (t.owner === "instructor" && platformCredit(t)?.uid === holder) {
+                // handed to the teacher: done for the platform member unless it comes back
+                m.closed++;
+                m.solved++;
             }
             // took it themselves (not assigned by admin) → how long the customer waited in the queue
             if (t.assigned_at && t.created_at && !t.assigned_by_name && t.assignee_id === holder) m.pickup.push(t.assigned_at - t.created_at);

@@ -7,6 +7,7 @@ import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog"
+import { useInstructorPlan } from "@/components/plans/instructor-plan-context"
 import { GuideFeatures, GuideIdea, GuideSteps } from "@/components/instructor/platform-guide"
 import { HEARD_FROM, STUDENT_RANGES } from "@/lib/instructor-onboarding"
 import { SOURCE_STYLE } from "@/components/brand-icons"
@@ -21,6 +22,9 @@ const post = (body: any) => fetch("/api/instructor/onboarding", { method: "POST"
  */
 export function OnboardingGate() {
     const [mode, setMode] = useState<null | "tour" | "info" | "rating">(null)
+    // the plans welcome comes first; never two dialogs on top of each other
+    const { plan, isLoading } = useInstructorPlan()
+    const free = !isLoading && plan?.introSeen !== false
     const [needsInfo, setNeedsInfo] = useState(false)
     const [step, setStep] = useState(0)
     const [range, setRange] = useState("")
@@ -135,7 +139,7 @@ export function OnboardingGate() {
 
     return (
         <>
-            <Dialog open={mode === "tour"} onOpenChange={(o) => !o && closeTour()}>
+            <Dialog open={free && mode === "tour"} onOpenChange={(o) => !o && closeTour()}>
                 <DialogContent className="font-arabic sm:max-w-3xl w-[calc(100%-1.5rem)] max-h-[90vh] overflow-y-auto" dir="rtl">
                     <DialogHeader>
                         <DialogTitle className="text-xl">{tourSteps[step].title}</DialogTitle>
@@ -167,7 +171,7 @@ export function OnboardingGate() {
                 </DialogContent>
             </Dialog>
 
-            <Dialog open={mode === "info"} onOpenChange={(o) => !o && setMode(null)}>
+            <Dialog open={free && mode === "info"} onOpenChange={(o) => !o && setMode(null)}>
                 <DialogContent className="font-arabic sm:max-w-xl" dir="rtl">
                     <DialogHeader>
                         <DialogTitle>سؤالين سريعين 🙏</DialogTitle>
@@ -192,7 +196,7 @@ export function OnboardingGate() {
                 </DialogContent>
             </Dialog>
 
-            <Dialog open={mode === "rating"} onOpenChange={(o) => !o && ratingLater()}>
+            <Dialog open={free && mode === "rating"} onOpenChange={(o) => !o && ratingLater()}>
                 <DialogContent className="font-arabic sm:max-w-md" dir="rtl">
                     <DialogHeader>
                         <DialogTitle>رأيك يهمنا</DialogTitle>

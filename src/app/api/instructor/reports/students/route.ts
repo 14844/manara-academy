@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { adminDb } from "@/lib/firebase/admin";
-import { getServerAuth } from "@/lib/server-auth";
+import { getTeacherAuth } from "@/lib/teacher-auth";
 import { courseLessons, courseProgress } from "@/lib/course-progress";
 
 /**
@@ -10,8 +10,8 @@ import { courseLessons, courseProgress } from "@/lib/course-progress";
  */
 export async function GET(request: Request) {
     try {
-        const user = await getServerAuth(request);
-        if (!user || (user.role !== "instructor" && user.role !== "admin")) {
+        const user = await getTeacherAuth(request, "grading", { admin: true });
+        if (!user) {
             return NextResponse.json({ error: "غير مصرح" }, { status: 403 });
         }
 

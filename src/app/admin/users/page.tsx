@@ -43,7 +43,7 @@ import { getRoleLabel, isBackofficeRole, ROLE_LABELS, type UserRole } from "@/li
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { DEFAULT_PLAN_ID, PLANS, formatRate, isPlanId, type PlanId } from "@/lib/plans"
 
-const ALL_ROLES = Object.keys(ROLE_LABELS) as UserRole[]
+const ALL_ROLES = (Object.keys(ROLE_LABELS) as UserRole[]).filter((r) => r !== "teacher_assistant")
 
 interface InstructorPlanInfo {
     planId: PlanId

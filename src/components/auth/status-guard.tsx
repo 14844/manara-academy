@@ -133,7 +133,7 @@ export function StatusGuard({ children }: { children: React.ReactNode }) {
                     }
 
                     // Instructors are never allowed in the labs, whatever their account status.
-                    if (role === 'instructor' && path.startsWith('/labs')) {
+                    if ((role === 'instructor' || role === 'teacher_assistant') && path.startsWith('/labs')) {
                         router.replace(status === 'pending' ? '/pending-approval' : '/instructor');
                         return;
                     }

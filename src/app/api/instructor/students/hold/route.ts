@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
-import { getActiveServerAuth, logRouteFailure } from "@/lib/server-auth";
+import { logRouteFailure } from "@/lib/server-auth";
+import { getTeacherAuth } from "@/lib/teacher-auth";
+import { logTeacher } from "@/lib/teacher-log";
 import { adminDb } from "@/lib/firebase/admin";
-import { logServerActivity } from "@/lib/server-activity-logger";
 
 const HOLD_REASONS: Record<string, string> = {
     homework: "لم يسلّم الواجب",
@@ -24,8 +25,8 @@ function waNumber(raw: unknown) {
  * status "on_hold" fails every server-side access check (they require status === "active").
  */
 export async function POST(request: Request) {
-    const user = await getActiveServerAuth(request);
-    if (!user || (user.role !== "instructor" && user.role !== "admin")) {
+    const user = await getTeacherAuth(request, "students", { admin: true });
+    if (!user) {
         return NextResponse.json({ error: "غير مصرح لك بإجراء هذه العملية" }, { status: 403 });
     }
     try {
@@ -83,7 +84,8 @@ export async function POST(request: Request) {
         const snaps = await adminDb.getAll(...refs);
         const batch = adminDb.batch();
         const changed: string[] = [];
-        const byName = user.profile?.full_name || user.email || "المحاضر";
+        const byName = user.actor.name;
+        const studentName = String(snaps.find((s) => s.exists)?.data()?.student_name || "طالب");
         snaps.forEach((snap, i) => {
             if (!snap.exists) return;
             const st = snap.data()?.status;
@@ -95,7 +97,7 @@ export async function POST(request: Request) {
                         reason: reasonType === "other" ? reasonText : HOLD_REASONS[reasonType],
                         note: reasonType === "other" ? "" : reasonText,
                         at: now,
-                        by: user.uid,
+                        by: user.actor.uid,
                         by_name: byName,
                         contact_phone: contactPhone,
                     },
@@ -103,7 +105,7 @@ export async function POST(request: Request) {
                 });
                 changed.push(targetCourseIds[i]);
             } else if (action === "release" && st === "on_hold") {
-                batch.update(snap.ref, { status: "active", hold: null, hold_released_at: now, hold_released_by: user.uid, updated_at: now });
+                batch.update(snap.ref, { status: "active", hold: null, hold_released_at: now, hold_released_by: user.actor.uid, updated_at: now });
                 changed.push(targetCourseIds[i]);
             }
         });
@@ -115,22 +117,17 @@ export async function POST(request: Request) {
         }
         await batch.commit();
 
-        await logServerActivity({
+        await logTeacher(user, {
+            dept: "students",
             action: action === "hold" ? "student_temp_hold" : "student_temp_hold_released",
-            category: "course",
-            title: action === "hold" ? "استبعاد طالب مؤقتاً" : "فك الاستبعاد المؤقت",
+            title: action === "hold" ? "استبعاد مؤقت" : "فك الاستبعاد المؤقت",
             description:
                 action === "hold"
-                    ? `قام "${byName}" باستبعاد الطالب "${studentId}" مؤقتاً من ${changed.length} كورس. السبب: ${reasonType === "other" ? reasonText : HOLD_REASONS[reasonType]}`
-                    : `قام "${byName}" بفك الاستبعاد المؤقت عن الطالب "${studentId}" في ${changed.length} كورس`,
-            status: "success",
-            user_id: user.uid,
-            user_name: byName,
-            user_email: user.email,
-            user_role: user.role,
-            target_user_id: studentId,
-            metadata: { student_id: studentId, course_ids: changed, reason_type: reasonType || null },
-        });
+                    ? `${studentName} من ${changed.length} كورس. السبب: ${reasonType === "other" ? reasonText : HOLD_REASONS[reasonType] + (reasonText ? ` (${reasonText})` : "")}`
+                    : `${studentName} رجع لـ ${changed.length} كورس`,
+            target_id: studentId,
+            target_name: studentName,
+        }, request);
 
         return NextResponse.json({ success: true, count: changed.length, warnNoPhone: action === "hold" && !contactPhone });
     } catch (err: any) {
@@ -141,7 +138,7 @@ export async function POST(request: Request) {
             title: "فشل الاستبعاد المؤقت",
             description: "تعذر تنفيذ الاستبعاد المؤقت",
             error: err,
-            user,
+            user: user.real,
         });
         return NextResponse.json({ error: "حدث خطأ، حاول تاني" }, { status: 500 });
     }

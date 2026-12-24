@@ -5,8 +5,6 @@ import { useRouter } from "next/navigation"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { useForm } from "react-hook-form"
 import * as z from "zod"
-import { auth, db } from "@/lib/firebase/config"
-import { collection, doc, getDoc, setDoc } from "firebase/firestore"
 import { Button } from "@/components/ui/button"
 import {
     Form,
@@ -77,43 +75,30 @@ export default function NewCoursePage() {
     }
 
     async function onSubmit(values: z.infer<typeof courseSchema>) {
-        if (!auth.currentUser) {
-            toast.error("يجب تسجيل الدخول أولاً")
-            return
-        }
-
         setIsLoading(true)
         try {
-            const courseRef = doc(collection(db, "courses"))
-            const userProfileRef = doc(db, "profiles", auth.currentUser.uid)
-            const userProfileSnap = await getDoc(userProfileRef)
-            const isVerified = userProfileSnap.exists() ? (userProfileSnap.data()?.is_verified || false) : false
-            const instructorName = userProfileSnap.exists() ? (userProfileSnap.data()?.full_name || auth.currentUser.displayName || "مدرس") : (auth.currentUser.displayName || "مدرس")
-
-            await setDoc(courseRef, {
-                id: courseRef.id,
-                instructor_id: auth.currentUser.uid,
-                instructor_name: instructorName,
-                title: values.title,
-                description: values.description,
-                category: values.category,
-                grade_level: values.gradeLevel,
-                price: parseFloat(values.price),
-                duration: parseFloat(values.duration),
-                thumbnail_url: form.getValues("thumbnail_url" as any) || "",
-                status: "pending", // Strictly pending on creation
-                students_count: 0,
-                modules: [], // Initialized cleanly
-                created_at: new Date().toISOString(),
-                updated_at: new Date().toISOString(),
+            const res = await fetch("/api/instructor/courses", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    title: values.title,
+                    description: values.description,
+                    category: values.category,
+                    grade_level: values.gradeLevel,
+                    price: values.price,
+                    duration: values.duration,
+                    thumbnail_url: form.getValues("thumbnail_url") || "",
+                }),
             })
+            const created = await res.json().catch(() => ({}))
+            if (!res.ok) throw new Error(created.error || "حدث خطأ أثناء إنشاء الكورس")
 
             // Save modules & media privately via server route
             if (modules && modules.length > 0) {
                 const mediaRes = await fetch("/api/courses/save-media", {
                     method: "POST",
                     headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ courseId: courseRef.id, modules }),
+                    body: JSON.stringify({ courseId: created.id, modules }),
                 })
                 if (!mediaRes.ok) {
                     console.warn("Could not save private media for new course")
@@ -124,7 +109,7 @@ export default function NewCoursePage() {
             router.push("/instructor")
         } catch (error: any) {
             console.error("Course creation error:", error)
-            toast.error("حدث خطأ أثناء إنشاء الكورس")
+            toast.error(error.message || "حدث خطأ أثناء إنشاء الكورس")
         } finally {
             setIsLoading(false)
         }

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { adminDb } from "@/lib/firebase/admin";
-import { getActiveServerAuth } from "@/lib/server-auth";
+import { getTeacherAuth } from "@/lib/teacher-auth";
 import { PLANS, PLAN_LIST, getEffectivePlan, type PlanId } from "@/lib/plans";
 import { inRange, isMoneySale, parseDateRange, readSaleRecord, resettleAtRate, roundMoney as r2 } from "@/lib/sales";
 
@@ -10,8 +10,8 @@ import { inRange, isMoneySale, parseDateRange, readSaleRecord, resettleAtRate, r
  */
 export async function GET(request: Request) {
     try {
-        const user = await getActiveServerAuth(request);
-        if (!user || user.role !== "instructor") {
+        const user = await getTeacherAuth(request, "finance");
+        if (!user) {
             return NextResponse.json({ error: "Forbidden" }, { status: 403 });
         }
 

@@ -5,6 +5,8 @@ import { auth, db } from "@/lib/firebase/config"
 import { averageProgress } from "@/lib/course-progress"
 import { collection, query, where, getDocs } from "firebase/firestore"
 import { onAuthStateChanged } from "firebase/auth"
+import { useTeacher } from "@/components/instructor/teacher-context"
+import { MemberHome } from "@/components/instructor/member-home"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -22,7 +24,13 @@ import { deleteDoc, doc } from "firebase/firestore"
 import { UpgradeNudge } from "@/components/plans/upgrade-nudge"
 import { last30DaysRange, formatEGP, type EarningsResponse } from "@/components/plans/plan-types"
 
-export default function InstructorDashboard() {
+/** The teacher sees his dashboard; a team member sees the pages of his departments. */
+export default function InstructorHome() {
+    const { isOwner } = useTeacher()
+    return isOwner ? <InstructorDashboard /> : <MemberHome />
+}
+
+function InstructorDashboard() {
     const [user, setUser] = useState<any>(null)
     const [courses, setCourses] = useState<any[]>([])
 

@@ -6,6 +6,7 @@ export interface InstructorPlanResponse {
     planName: string
     commissionRate: number
     access: Record<PlanFeature, boolean>
+    teamLimit: number
     expiresAt: string | null
     expired: boolean
     pendingRequest: {

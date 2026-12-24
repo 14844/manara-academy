@@ -29,6 +29,10 @@ export async function POST(request: Request) {
             return NextResponse.json({ error: "الحساب موقوف" }, { status: 403 });
         }
 
+        if (user.role === "teacher_assistant") {
+            return NextResponse.json({ error: "حساب عضو التيم ملوش محفظة" }, { status: 403 });
+        }
+
         if (!(await checkRateLimitAsync(`wallet_req_${user.uid}`, 5, 60)).success) {
             return NextResponse.json({ error: "تم إرسال عدة طلبات مؤخراً، يرجى الانتظار دقيقة والمحاولة مجدداً" }, { status: 429 });
         }

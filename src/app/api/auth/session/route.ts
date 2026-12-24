@@ -104,7 +104,7 @@ export async function POST(request: Request) {
             };
 
             // Server-side device limit check for students inside transaction (skipped for instructors, admin & staff)
-            if (!isBackofficeRole(profile.role) && profile.role !== "instructor") {
+            if (!isBackofficeRole(profile.role) && profile.role !== "instructor" && profile.role !== "teacher_assistant") {
                 const activeDevices: string[] = priv.active_devices || [];
                 // Only the server-bound id is accepted (raw client ids are never stored or trusted)
                 const isKnown = activeDevices.includes(boundDeviceId);

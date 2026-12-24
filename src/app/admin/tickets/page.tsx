@@ -28,6 +28,7 @@ type Row = {
     instructor_name?: string | null
     course_title?: string | null
     transferred_by_name?: string | null
+    credit?: { uid: string } | null
     instructor_first_reply_at?: number | null
     overdue?: boolean
 }
@@ -63,7 +64,7 @@ const waited = (ms: number) => {
 }
 
 type Tab = "open" | "mine" | "in_progress" | "teacher" | "closed"
-type Member = { uid: string; name: string; role: string; active: number; today: number; yesterday: number; before: number; total: number }
+type Member = { uid: string; name: string; role: string; active: number; today: number; yesterday: number; before: number; total: number; transferred: number }
 
 export default function TicketsPage() {
     const [rows, setRows] = useState<Row[]>([])
@@ -81,20 +82,14 @@ export default function TicketsPage() {
     const [who, setWho] = useState<"all" | "student" | "instructor">("all")
     const ofWho = (r: Row) => who === "all" || (who === "instructor" ? r.user_role === "instructor" : r.user_role !== "instructor")
 
-    // support member: unassigned / mine / closed by me — admin: unassigned / with the team / closed
-    const TABS: { k: Tab; label: string; color: string }[] = isAdmin
-        ? [
-              { k: "open", label: "محدش استلمها", color: "text-red-600" },
-              { k: "in_progress", label: "شغالين عليها", color: "text-amber-600" },
-              { k: "teacher", label: "مع المدرسين", color: "text-indigo-600" },
-              { k: "closed", label: "مقفولة", color: "text-emerald-600" },
-          ]
-        : [
-              { k: "open", label: "محدش استلمها", color: "text-red-600" },
-              { k: "mine", label: "معايا", color: "text-primary" },
-              { k: "teacher", label: "حوّلتها لمدرس", color: "text-indigo-600" },
-              { k: "closed", label: "قفلتها", color: "text-emerald-600" },
-          ]
+    // everyone in support follows every ticket; a member also gets the ones he holds in their own tab
+    const TABS: { k: Tab; label: string; color: string }[] = [
+        { k: "open", label: "محدش استلمها", color: "text-red-600" },
+        ...(isAdmin ? [] : [{ k: "mine" as Tab, label: "معايا", color: "text-primary" }]),
+        { k: "in_progress", label: isAdmin ? "شغالين عليها" : "مع زمايلي", color: "text-amber-600" },
+        { k: "teacher", label: "مع المدرسين (محسوبة محلولة)", color: "text-indigo-600" },
+        { k: "closed", label: "مقفولة", color: "text-emerald-600" },
+    ]
 
     const load = useCallback(async () => {
         try {
@@ -126,10 +121,10 @@ export default function TicketsPage() {
                   ? r.status === "closed"
                   : k === "teacher"
                     ? r.owner === "instructor" && r.status !== "closed"
-                    : r.status === "in_progress" && r.owner !== "instructor",
-        [],
+                    : r.status === "in_progress" && r.owner !== "instructor" && (k === "mine" ? r.assignee_id === me : isAdmin || r.assignee_id !== me),
+        [me, isAdmin],
     )
-    const scoped = rows.filter((r) => (member === "all" || r.assignee_id === member) && ofWho(r))
+    const scoped = rows.filter((r) => (member === "all" || r.credit?.uid === member || (r.owner !== "instructor" && r.assignee_id === member)) && ofWho(r))
     const counts = useMemo(() => Object.fromEntries((["open", "mine", "in_progress", "teacher", "closed"] as Tab[]).map((k) => [k, scoped.filter((r) => inTab(r, k)).length])) as Record<Tab, number>, [scoped, inTab])
     const shown = scoped
         .filter(
@@ -144,7 +139,6 @@ export default function TicketsPage() {
     const overdueCount = rows.filter((r) => r.overdue).length
     const unassignedAges = AGES.map((a) => ({ ...a, n: rows.filter((r) => r.status === "open" && ofWho(r) && ageOf(r).k === a.k).length }))
     const whoCount = (k: "student" | "instructor") => rows.filter((r) => r.status !== "closed" && (k === "instructor" ? r.user_role === "instructor" : r.user_role !== "instructor")).length
-    void me
 
     return (
         <div className="space-y-6 font-arabic" dir="rtl">
@@ -160,10 +154,11 @@ export default function TicketsPage() {
                             <tr>
                                 <th className="p-3">فريق الدعم</th>
                                 <th className="p-3 text-center">معاه دلوقتي</th>
-                                <th className="p-3 text-center">قفل النهارده</th>
+                                <th className="p-3 text-center">حل النهارده</th>
                                 <th className="p-3 text-center">امبارح</th>
                                 <th className="p-3 text-center">أول امبارح</th>
-                                <th className="p-3 text-center">إجمالي اللي قفله</th>
+                                <th className="p-3 text-center">منها عند مدرسين</th>
+                                <th className="p-3 text-center">إجمالي المحلول</th>
                             </tr>
                         </thead>
                         <tbody>
@@ -183,6 +178,7 @@ export default function TicketsPage() {
                                     <td className="p-3 text-center font-black text-emerald-600">{m.today}</td>
                                     <td className="p-3 text-center">{m.yesterday}</td>
                                     <td className="p-3 text-center">{m.before}</td>
+                                    <td className="p-3 text-center text-indigo-600">{m.transferred}</td>
                                     <td className="p-3 text-center">{m.total}</td>
                                 </tr>
                             ))}
@@ -280,7 +276,7 @@ export default function TicketsPage() {
                 </button>
             )}
 
-            <div className="grid gap-3 grid-cols-2 md:grid-cols-4">
+            <div className={`grid gap-3 grid-cols-2 ${isAdmin ? "md:grid-cols-4" : "md:grid-cols-5"}`}>
                 {TABS.map((t) => (
                     <button key={t.k} onClick={() => setTab(t.k)} className={`rounded-2xl border-2 p-4 text-right transition ${tab === t.k ? "border-primary bg-primary/5 shadow" : "border-transparent bg-muted/40 hover:bg-muted"}`}>
                         <div className="text-xs font-bold text-muted-foreground">{t.label}</div>

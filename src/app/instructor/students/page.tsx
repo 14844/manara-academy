@@ -2,9 +2,7 @@
 
 import { useState, useEffect } from "react"
 import { useRouter } from "next/navigation"
-import { auth, db } from "@/lib/firebase/config"
-import { collection, query, where, getDocs, doc, getDoc, deleteDoc } from "firebase/firestore"
-import { onAuthStateChanged } from "firebase/auth"
+import { teacherData } from "@/components/instructor/teacher-context"
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -28,24 +26,12 @@ import { averageProgress } from "@/lib/course-progress"
 export default function InstructorStudentsPage() {
     const router = useRouter()
     const [isLoading, setIsLoading] = useState(true)
-    const [user, setUser] = useState<any>(null)
     const [students, setStudents] = useState<any[]>([])
     const [filteredStudents, setFilteredStudents] = useState<any[]>([])
     const [searchTerm, setSearchTerm] = useState("")
-    const [selectedStudent, setSelectedStudent] = useState<any>(null)
-    const [isDetailOpen, setIsDetailOpen] = useState(false)
-    const [instructorCourseIds, setInstructorCourseIds] = useState<string[]>([])
 
     useEffect(() => {
-        const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
-            if (currentUser) {
-                setUser(currentUser)
-                fetchStudentsData(currentUser.uid)
-            } else {
-                router.push("/login")
-            }
-        })
-        return () => unsubscribe()
+        fetchStudentsData()
     }, [])
 
     useEffect(() => {
@@ -57,15 +43,13 @@ export default function InstructorStudentsPage() {
         setFilteredStudents(filtered)
     }, [searchTerm, students])
 
-    async function fetchStudentsData(instructorId: string) {
+    async function fetchStudentsData() {
         setIsLoading(true)
         try {
             // 1. Get all courses by this instructor
-            const coursesQ = query(collection(db, "courses"), where("instructor_id", "==", instructorId))
-            const coursesSnap = await getDocs(coursesQ)
-            const myCourseIds = coursesSnap.docs.map(doc => doc.id)
-            setInstructorCourseIds(myCourseIds)
-            const coursesMap = new Map(coursesSnap.docs.map(doc => [doc.id, doc.data()]))
+            const [courses, allEnrollments, allSubmissions] = await Promise.all([teacherData("courses"), teacherData("enrollments"), teacherData("submissions")])
+            const myCourseIds = courses.map((c) => c.id)
+            const coursesMap = new Map<string, any>(courses.map((c) => [c.id, c]))
 
             if (myCourseIds.length === 0) {
                 setStudents([])
@@ -73,15 +57,7 @@ export default function InstructorStudentsPage() {
                 return
             }
 
-            // 2. Get all enrollments for this instructor (single-field query, no 'in' limit)
-            const enrollmentsQ = query(
-                collection(db, "enrollments"),
-                where("instructor_id", "==", instructorId)
-            )
-            const enrollmentsSnap = await getDocs(enrollmentsQ)
-            const allEnrollments = enrollmentsSnap.docs.map(doc => doc.data())
-
-            // 3. Group by student
+            // 2. Group by student
             const studentGroups: any = {}
 
             for (const enr of allEnrollments) {
@@ -114,31 +90,9 @@ export default function InstructorStudentsPage() {
             }
 
             const studentIds = Object.keys(studentGroups)
-            const studentData = await Promise.all(studentIds.map(async (sid) => {
-                const apiStudent = instructorApiStudents[sid]
-                let pData = apiStudent || {}
-                if (!apiStudent) {
-                    try {
-                        const profileDoc = await getDoc(doc(db, "profiles", sid))
-                        pData = profileDoc.exists() ? profileDoc.data() : {}
-                    } catch {
-                        pData = {}
-                    }
-                }
-
-                // Fetch submissions
-                let submissions: any[] = []
-                try {
-                    const subsQ = query(
-                        collection(db, "submissions"),
-                        where("instructor_id", "==", instructorId),
-                        where("student_id", "==", sid)
-                    )
-                    const subsSnap = await getDocs(subsQ)
-                    submissions = subsSnap.docs.map(doc => doc.data())
-                } catch (e) {
-                    console.warn(`Failed to load submissions for student ${sid}:`, e)
-                }
+            const studentData = studentIds.map((sid) => {
+                const pData = instructorApiStudents[sid] || {}
+                const submissions = allSubmissions.filter((s) => s.student_id === sid)
 
                 return {
                     ...studentGroups[sid],
@@ -150,7 +104,7 @@ export default function InstructorStudentsPage() {
                     status: pData.status || "active",
                     submissions: submissions.filter(s => myCourseIds.includes(s.course_id))
                 }
-            }))
+            })
 
             setStudents(studentData)
         } catch (error: any) {
@@ -158,30 +112,6 @@ export default function InstructorStudentsPage() {
             toast.error(`فشل تحميل بيانات الطلاب: ${error.message || "خطأ في الاتصال بالخادم"}`)
         } finally {
             setIsLoading(false)
-        }
-    }
-
-    const handleKick = async (studentId: string) => {
-        if (!window.confirm("هل أنت متأكد من استبعاد الطالب من جميع كورساتك؟")) return
-
-        try {
-            const res = await fetch("/api/instructor/students/kick", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ studentId }),
-            })
-
-            const data = await res.json().catch(() => ({}))
-            if (!res.ok) {
-                throw new Error(data.error || "فشل استبعاد الطالب")
-            }
-
-            toast.success("تم استبعاد الطالب من كورساتك بنجاح")
-            setIsDetailOpen(false)
-            if (user?.uid) fetchStudentsData(user.uid) // Refresh list
-        } catch (error: any) {
-            console.error("Kick error:", error)
-            toast.error(error.message || "حدث خطأ أثناء استبعاد الطالب")
         }
     }
 

@@ -10,7 +10,7 @@ import { Input } from "@/components/ui/input"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog"
 import { MAX_CHAT_IMAGES, categoryLabel } from "@/lib/ticket-categories"
 
-type Msg = { role: "user" | "assistant" | "agent" | "system"; text: string; at: number; by_name?: string; by_team?: string; image?: string }
+type Msg = { role: "user" | "assistant" | "agent" | "system"; text: string; at: number; by_name?: string; by_team?: string; by_member?: boolean; image?: string }
 type Ev = { id: string; type: string; text?: string; by_name?: string; at: number; meta?: any }
 type Exam = { course_id: string; lesson_id: string; course_title: string; title: string; score: number; attempt: number; needs_grading: boolean }
 type Data = {
@@ -20,6 +20,7 @@ type Data = {
     me: string
     side: "platform" | "instructor"
     isAdmin: boolean
+    isOwner?: boolean
     team?: { uid: string; name: string }[]
     student_courses: { course_id: string; title: string; status?: string }[]
     student_exams: Exam[]
@@ -34,6 +35,7 @@ const dur = (a: number, b: number) => {
 const EV_LABEL: Record<string, string> = {
     created: "اتفتحت",
     assigned: "اتستلمت",
+    released: "رجعت للتيم",
     note: "ملاحظة داخلية",
     closed: "اتقفلت",
     notified: "العميل شاف القفل",
@@ -52,6 +54,8 @@ function Row({ label, value, block, tone }: { label: string; value?: React.React
         </div>
     )
 }
+
+const closedOf = (t: any) => t.status === "closed"
 
 export function TicketView({ id, side }: { id: string; side: "platform" | "instructor" }) {
     const api = side === "platform" ? `/api/admin/tickets/${id}` : `/api/instructor/requests/${id}`
@@ -135,6 +139,9 @@ export function TicketView({ id, side }: { id: string; side: "platform" | "instr
     const t = data.ticket
     const platform = side === "platform"
     const withTeacher = t.owner === "instructor"
+    const isOwner = !platform && !!data.isOwner
+    // teacher side: a free ticket, or the teacher taking over from a member
+    const canTake = !closedOf(t) && !platform && withTeacher && t.assignee_id !== data.me && (!t.assignee_id || isOwner)
     const mine = t.assignee_id === data.me && (platform ? !withTeacher : withTeacher)
     const closed = t.status === "closed"
     const notes = data.events.filter((e) => e.type === "note")
@@ -152,6 +159,7 @@ export function TicketView({ id, side }: { id: string; side: "platform" | "instr
     }
 
     const canRetake = !closed && !!t.user_id && data.student_exams.length > 0 && (mine || (platform && data.isAdmin))
+    const canAssign = !closed && (platform ? data.isAdmin && !withTeacher : isOwner && withTeacher && !!data.team)
     const canTransfer = platform && !closed && mine && !!t.user_id && data.student_courses.length > 0
     const canTakeBack = platform && !closed && withTeacher && (t.overdue || data.isAdmin)
 
@@ -159,8 +167,12 @@ export function TicketView({ id, side }: { id: string; side: "platform" | "instr
         ? `${t.outcome === "unsolved" ? "اتقفلت من غير حل" : "اتحلت"} بواسطة ${t.closed_by_name} • ${fmt(t.closed_at)}`
         : withTeacher
           ? platform
-              ? `مع مستر ${t.instructor_name} (${t.course_title || ""})`
-              : "الطلب ده معاك. رد على الطالب واقفله، أو رجّعه للمنصة لو مش تبعك."
+              ? `مع مستر ${t.instructor_name} (${t.course_title || ""})${t.assignee_id && t.assignee_id !== t.instructor_id ? ` — ماسكها ${t.assignee_name} من تيمه` : !t.assignee_id ? " — لسه محدش استلمها من تيمه" : ""}`
+              : mine
+                ? "الطلب ده معاك. رد على الطالب واقفله، أو رجّعه للمنصة لو مش تبعك."
+                : t.assignee_id
+                  ? `مع ${t.assignee_name}`
+                  : "محدش من التيم استلمه لسه"
           : t.assignee_name
             ? mine
                 ? "معاك إنت. لازم تقفلها بنفسك."
@@ -181,7 +193,7 @@ export function TicketView({ id, side }: { id: string; side: "platform" | "instr
                             ? `مستر ${t.instructor_name} ما ردش خلال 24 ساعة. تقدر ترجّعها وتكمل إنت.`
                             : "عدّت 24 ساعة من غير رد، والمنصة تقدر تسترجع الطلب. رد على الطالب دلوقتي."
                         : teacherReply
-                          ? `${platform ? `مستر ${t.instructor_name}` : "إنت"} رد بعد ${dur(t.transferred_at, teacherReply)} من التحويل`
+                          ? `${platform ? `مستر ${t.instructor_name}` : mine && isOwner ? "إنت" : "التيم"} رد بعد ${dur(t.transferred_at, teacherReply)} من التحويل`
                           : `باقي ${dur(Date.now(), t.instructor_due_at)} على مهلة الرد (24 ساعة)`}
                 </div>
             )}
@@ -196,13 +208,13 @@ export function TicketView({ id, side }: { id: string; side: "platform" | "instr
                             <div className="text-xs text-muted-foreground">{status}</div>
                         </div>
                         <div className="flex items-center gap-2 flex-wrap">
-                            {platform && !closed && data.isAdmin && !withTeacher && (
+                            {canAssign && (
                                 <select
                                     value=""
                                     disabled={busy}
                                     onChange={(e) => {
                                         const m = data.team?.find((x) => x.uid === e.target.value)
-                                        if (m && confirm(`تحوّل تذكرة #${t.number} لـ ${m.name}؟`)) act("assign", { to: m.uid })
+                                        if (m && confirm(`تحوّل ${platform ? "تذكرة" : "طلب"} #${t.number} لـ ${m.name}؟`)) act("assign", { to: m.uid })
                                     }}
                                     className="border rounded-md h-9 px-2 text-sm bg-background font-bold"
                                 >
@@ -216,9 +228,9 @@ export function TicketView({ id, side }: { id: string; side: "platform" | "instr
                                         ))}
                                 </select>
                             )}
-                            {platform && !closed && !t.assignee_id && !data.isAdmin && (
+                            {((platform && !closed && !withTeacher && !t.assignee_id && !data.isAdmin) || canTake) && (
                                 <Button size="sm" onClick={() => act("take")} disabled={busy} className="gap-1.5">
-                                    <Hand className="h-4 w-4" /> استلم التذكرة
+                                    <Hand className="h-4 w-4" /> {platform ? "استلم التذكرة" : "استلم الطلب"}
                                 </Button>
                             )}
                             {canTakeBack && (
@@ -277,7 +289,7 @@ export function TicketView({ id, side }: { id: string; side: "platform" | "instr
                                         }`}
                                     >
                                         <div className={`text-[10px] font-bold mb-0.5 ${m.role === "agent" ? "text-white/80" : "text-muted-foreground"}`}>
-                                            {m.role === "user" ? t.name : m.role === "agent" ? (m.by_team === "instructor" ? `مستر ${m.by_name}` : `${m.by_name} • دعم المنصة`) : "الآلي"} • {time(m.at)}
+                                            {m.role === "user" ? t.name : m.role === "agent" ? (m.by_member ? m.by_name : m.by_team === "instructor" ? `مستر ${m.by_name}` : `${m.by_name} • دعم المنصة`) : "الآلي"} • {time(m.at)}
                                         </div>
                                         {m.image ? (
                                             <a href={`/api/support/image?path=${encodeURIComponent(m.image)}`} target="_blank" rel="noopener noreferrer">
@@ -362,7 +374,7 @@ export function TicketView({ id, side }: { id: string; side: "platform" | "instr
                                   ? `مستر ${t.instructor_name} هو اللي بيرد دلوقتي. إنت متابع معاه.`
                                   : t.assignee_id
                                     ? `${t.assignee_name} بس اللي يقدر يرد ويقفل`
-                                    : "استلم التذكرة علشان تقدر ترد"}
+                                    : `استلم ${platform ? "التذكرة" : "الطلب"} علشان تقدر ترد`}
                         </div>
                     )}
                 </div>
@@ -389,7 +401,7 @@ export function TicketView({ id, side }: { id: string; side: "platform" | "instr
                             {t.transfer_note && <Row label="ملاحظة التحويل" value={t.transfer_note} block />}
                             {t.instructor_first_reply_at && <Row label="أول رد من المدرس" value={`بعد ${dur(t.transferred_at, t.instructor_first_reply_at)}`} />}
                             {t.returned_count > 0 && <Row label="اترجعت للمنصة" value={`${t.returned_count} مرة — ${t.return_reason || ""}`} block />}
-                            {t.assignee_name && !withTeacher && <Row label="الماسكها" value={t.assignee_name} />}
+                            {t.assignee_name && (!withTeacher || !platform || t.assignee_id !== t.instructor_id) && <Row label="الماسكها" value={t.assignee_name} />}
                             {!closed && <Row label="مستنية بقالها" value={dur(t.created_at, Date.now())} />}
                             {closed && (
                                 <>
@@ -479,7 +491,7 @@ export function TicketView({ id, side }: { id: string; side: "platform" | "instr
                 <DialogContent className="font-arabic" dir="rtl">
                     <DialogHeader>
                         <DialogTitle>تحويل الشكوى للمدرس</DialogTitle>
-                        <DialogDescription>الطالب هيعرف إن الشكوى اتحولت لمستر الكورس وهيرد عليه في نفس المحادثة. المدرس عنده 24 ساعة، ولو ما ردش هتظهرلك تاني.</DialogDescription>
+                        <DialogDescription>الطالب هيعرف إن الشكوى اتحولت لمستر الكورس وهيرد عليه في نفس المحادثة. هتتحسبلك محلولة، ولو المدرس رجّعها ترجعلك. ولو ما ردش في 24 ساعة هتظهرلك متأخرة.</DialogDescription>
                     </DialogHeader>
                     <div className="space-y-2">
                         <div className="text-xs font-bold">الكورس اللي الشكوى تخصه</div>

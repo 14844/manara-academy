@@ -2,7 +2,7 @@ import { adminDb } from "@/lib/firebase/admin";
 import { MAX_ATTEMPTS, allowedFrom, attemptRef, loadLesson, retakeRef, type RetakeGrant } from "@/lib/exam-attempts";
 import { logServerActivity } from "@/lib/server-activity-logger";
 
-export type GrantBy = { uid: string; name: string; role: "instructor" | "support" | "admin" };
+export type GrantBy = { uid: string; name: string; role: "instructor" | "support" | "admin"; /** the course owner when a team member acts for the teacher */ teacherId?: string };
 
 export const GRANT_ROLE_LABEL: Record<string, string> = { instructor: "المدرس", support: "دعم المنصة", admin: "إدارة المنصة" };
 
@@ -13,14 +13,14 @@ export const GRANT_ROLE_LABEL: Record<string, string> = { instructor: "المد�
 export async function grantRetake(
     opts: { studentId: string; courseId: string; lessonId: string; reason: string; by: GrantBy; ticketId?: string },
     request?: Request,
-): Promise<{ ok: true; attempt: number; lessonTitle: string } | { ok: false; status: number; error: string }> {
+): Promise<{ ok: true; attempt: number; lessonTitle: string; studentName: string } | { ok: false; status: number; error: string }> {
     const { studentId, courseId, lessonId, by } = opts;
     const reason = String(opts.reason || "").replace(/[<>]/g, "").trim().slice(0, 300);
     if (reason.length < 3) return { ok: false, status: 400, error: "اكتب السبب (مثلاً: ظرف صحي، النت فصل)" };
 
     const found = await loadLesson(courseId, lessonId);
     if (!found || (found.lesson.type !== "exam" && found.lesson.type !== "assignment")) return { ok: false, status: 404, error: "الامتحان مش موجود" };
-    if (by.role === "instructor" && found.course.instructor_id !== by.uid) return { ok: false, status: 403, error: "الكورس ده مش بتاعك" };
+    if (by.role === "instructor" && found.course.instructor_id !== (by.teacherId || by.uid)) return { ok: false, status: 403, error: "الكورس ده مش بتاعك" };
 
     const subs = await adminDb.collection("submissions").where("student_id", "==", studentId).where("course_id", "==", courseId).where("lesson_id", "==", String(lessonId)).get();
     const used = subs.size;
@@ -44,6 +44,9 @@ export async function grantRetake(
 
     const student = await adminDb.collection("profiles").doc(studentId).get();
     const lessonTitle = String(found.lesson.title || "الامتحان");
+    const studentName = String(student.data()?.full_name || "الطالب");
+    // teacher side: the caller writes it in the teacher's own log, not in the platform log
+    if (by.role === "instructor") return { ok: true, attempt: result, lessonTitle, studentName };
     await logServerActivity(
         {
             action: "exam_retake_granted",
@@ -59,5 +62,5 @@ export async function grantRetake(
         },
         request,
     );
-    return { ok: true, attempt: result, lessonTitle };
+    return { ok: true, attempt: result, lessonTitle, studentName };
 }

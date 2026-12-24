@@ -1,19 +1,7 @@
 "use client"
 
 import { useState, useEffect } from "react"
-import { db, auth } from "@/lib/firebase/config"
-import { 
-    collection, 
-    query, 
-    getDocs, 
-    doc, 
-    addDoc, 
-    deleteDoc, 
-    updateDoc,
-    orderBy, 
-    where
-} from "firebase/firestore"
-import { onAuthStateChanged } from "firebase/auth"
+import { teacherData } from "@/components/instructor/teacher-context"
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
@@ -52,7 +40,6 @@ export default function InstructorCouponsPage() {
     const [loading, setLoading] = useState(true)
     const [isSaving, setIsSaving] = useState(false)
     const [searchTerm, setSearchTerm] = useState("")
-    const [user, setUser] = useState<any>(null)
     const { plan, isLoading: planLoading } = useInstructorPlan()
     // Coupons are a paid-plan feature (also enforced by firestore.rules + /api/courses/enroll)
     const locked = !plan?.access.coupons
@@ -64,22 +51,14 @@ export default function InstructorCouponsPage() {
     const [targetCourse, setTargetCourse] = useState("")
 
     useEffect(() => {
-        const unsubscribe = onAuthStateChanged(auth, (u) => {
-            if (u) {
-                setUser(u)
-                fetchData(u.uid)
-            }
-        })
-        return () => unsubscribe()
+        fetchData()
     }, [])
 
-    async function fetchData(uid: string) {
+    async function fetchData() {
         setLoading(true)
         try {
             // Fetch Courses for the dropdown (only instructor's courses)
-            const coursesQ = query(collection(db, "courses"), where("instructor_id", "==", uid))
-            const coursesSnap = await getDocs(coursesQ)
-            const myCourses = coursesSnap.docs.map(doc => ({ id: doc.id, title: doc.data().title }))
+            const [myCourses, rows] = await Promise.all([teacherData("courses"), teacherData("coupons")])
             setCourses(myCourses)
             
             if (myCourses.length > 0) {
@@ -87,12 +66,7 @@ export default function InstructorCouponsPage() {
             }
 
             // Fetch Coupons created by this instructor
-            const couponsQ = query(
-                collection(db, "coupons"), 
-                where("instructor_id", "==", uid)
-            )
-            const couponsSnap = await getDocs(couponsQ)
-            setCoupons(couponsSnap.docs.map(doc => ({ id: doc.id, ...doc.data() })))
+            setCoupons(rows)
         } catch (error) {
             console.error("Error fetching data:", error)
             toast.error("حدث خطأ أثناء تحميل البيانات")
@@ -101,9 +75,16 @@ export default function InstructorCouponsPage() {
         }
     }
 
+    const send = async (body: Record<string, unknown>) => {
+        const res = await fetch("/api/instructor/coupons", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
+        const data = await res.json().catch(() => ({}))
+        if (!res.ok) throw new Error(data.error || "حصل خطأ، جرّب تاني")
+        return data
+    }
+
     const handleAddCoupon = async (e: React.FormEvent) => {
         e.preventDefault()
-        if (!user || locked) return
+        if (locked) return
         if (!code || !discountPercent || !targetCourse) {
             toast.error("يرجى ملء كافة الحقول المطلوبة")
             return
@@ -117,39 +98,15 @@ export default function InstructorCouponsPage() {
 
         setIsSaving(true)
         try {
-            // Check if code already exists globally
-            const existingQ = query(collection(db, "coupons"), where("code", "==", code.toUpperCase()))
-            const existingSnap = await getDocs(existingQ)
-            if (!existingSnap.empty) {
-                toast.error("هذا الكود مستخدم بالفعل")
-                setIsSaving(false)
-                return
-            }
+            const { coupon } = await send({ action: "create", code, percent: percentNum, maxUses: Number(maxUses) || 100, courseId: targetCourse })
+            setCoupons([coupon, ...coupons])
 
-            const courseTitle = courses.find(c => c.id === targetCourse)?.title
-
-            const newCoupon = {
-                code: code.toUpperCase(),
-                discount_percent: percentNum,
-                max_uses: Number(maxUses) || 100,
-                course_id: targetCourse,
-                course_title: courseTitle,
-                instructor_id: user.uid,
-                active: true,
-                usage_count: 0,
-                created_at: new Date().toISOString()
-            }
-
-            const docRef = await addDoc(collection(db, "coupons"), newCoupon)
-            setCoupons([{ id: docRef.id, ...newCoupon }, ...coupons])
-            
             toast.success("تم إنشاء الكوبون بنجاح")
             setCode("")
             setDiscountPercent("")
             setMaxUses("100")
-        } catch (error) {
-            console.error("Error adding coupon:", error)
-            toast.error("حدث خطأ أثناء حفظ الكوبون")
+        } catch (error: any) {
+            toast.error(error.message)
         } finally {
             setIsSaving(false)
         }
@@ -157,14 +114,11 @@ export default function InstructorCouponsPage() {
 
     const handleToggleActive = async (id: string, currentStatus: boolean) => {
         try {
-            await updateDoc(doc(db, "coupons", id), {
-                active: !currentStatus
-            })
+            await send({ action: currentStatus ? "off" : "on", id })
             setCoupons(coupons.map(c => c.id === id ? { ...c, active: !currentStatus } : c))
             toast.success(currentStatus ? "تم تعطيل الكوبون" : "تم تفعيل الكوبون")
-        } catch (error) {
-            console.error("Error toggling status:", error)
-            toast.error("حدث خطأ أثناء تغيير حالة الكوبون")
+        } catch (error: any) {
+            toast.error(error.message)
         }
     }
 
@@ -172,12 +126,11 @@ export default function InstructorCouponsPage() {
         if (!confirm(`هل أنت متأكد من حذف الكوبون ${codeText}؟`)) return
 
         try {
-            await deleteDoc(doc(db, "coupons", id))
+            await send({ action: "delete", id })
             setCoupons(coupons.filter(c => c.id !== id))
             toast.success("تم حذف الكوبون بنجاح")
-        } catch (error) {
-            console.error("Error deleting coupon:", error)
-            toast.error("حدث خطأ أثناء حذف الكوبون")
+        } catch (error: any) {
+            toast.error(error.message)
         }
     }
 

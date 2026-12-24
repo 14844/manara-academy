@@ -25,7 +25,8 @@ import {
     Crown,
     UserCog,
     LifeBuoy,
-    Megaphone
+    Megaphone,
+    Network
 } from "lucide-react"
 import { DashboardSkeleton } from "@/components/skeletons"
 import {
@@ -58,6 +59,7 @@ const adminNavItems = [
     { name: "المستخدمين", href: "/admin/users", icon: Users },
     { name: "المدرسين جايين منين", href: "/admin/instructor-insights", icon: Megaphone },
     { name: "فريق العمل", href: "/admin/team", icon: UserCog },
+    { name: "شجرة الأدوار", href: "/admin/tree", icon: Network },
     { name: "جميع الكورسات", href: "/admin/all-courses", icon: BookOpen },
     { name: "مراجعة المدفوعات", href: "/admin/payments", icon: Wallet },
     { name: "تسويات المحاضرين", href: "/admin/settlements", icon: DollarSign },
@@ -95,7 +97,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
                 setRole(userRole as UserRole)
             } else {
                 toast.error("عذراً، لا تمتلك صلاحيات الوصول لهذه الصفحة")
-                if (userRole === 'instructor') {
+                if (userRole === 'instructor' || userRole === 'teacher_assistant') {
                     router.push("/instructor")
                 } else {
                     router.push("/dashboard")

@@ -3,7 +3,7 @@
 import { useState } from "react"
 import Link from "next/link"
 import { toast } from "sonner"
-import { AlertTriangle, CalendarClock, Clock, Crown, Info, Loader2, RefreshCw, Wallet } from "lucide-react"
+import { AlertTriangle, CalendarClock, Clock, Crown, Info, Loader2, RefreshCw, Users, Wallet } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -132,6 +132,10 @@ export default function InstructorPlanPage() {
                                             </span>
                                         )
                                     })}
+                                    <span className="inline-flex items-center gap-1">
+                                        <Users className="h-3.5 w-3.5" aria-hidden />
+                                        {currentPlan.teamLimit ? `التيم: لحد ${currentPlan.teamLimit}` : "التيم: مش متاح"}
+                                    </span>
                                 </div>
                             </div>
                         </div>

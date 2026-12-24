@@ -33,6 +33,8 @@ export interface Plan {
     commissionRate: number
     /** Feature flags used for gating (server + UI). */
     access: Record<PlanFeature, boolean>
+    /** How many active team members the instructor may have (0 = no team). */
+    teamLimit: number
     /** Marketing bullet points shown on plan cards. */
     features: string[]
     highlighted?: boolean
@@ -48,6 +50,7 @@ export const PLANS: Record<PlanId, Plan> = {
         monthlyPrice: 0,
         commissionRate: 0.15,
         access: { coupons: false, featuredListing: false, autoParentReports: false },
+        teamLimit: 0,
         features: ["عمولة 15%", "كل أدوات التدريس"],
     },
     pro: {
@@ -58,7 +61,8 @@ export const PLANS: Record<PlanId, Plan> = {
         commissionRate: 0.10,
         highlighted: true,
         access: { coupons: true, featuredListing: true, autoParentReports: false },
-        features: ["عمولة 10%", "كوبونات خصم", "ظهور مميز"],
+        teamLimit: 5,
+        features: ["عمولة 10%", "كوبونات خصم", "ظهور مميز", "تيم لحد 5 أعضاء"],
     },
     center: {
         id: "center",
@@ -67,7 +71,8 @@ export const PLANS: Record<PlanId, Plan> = {
         monthlyPrice: 1499,
         commissionRate: 0.05,
         access: { coupons: true, featuredListing: true, autoParentReports: true },
-        features: ["عمولة 5%", "كل مميزات المحترف", "رسالة أسبوعية جاهزة لولي الأمر"],
+        teamLimit: 14,
+        features: ["عمولة 5%", "كل مميزات المحترف", "رسالة أسبوعية جاهزة لولي الأمر", "تيم لحد 14 عضو"],
     },
 }
 

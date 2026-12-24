@@ -2,19 +2,40 @@ import { adminDb } from "@/lib/firebase/admin";
 import { logServerActivity } from "@/lib/server-activity-logger";
 import { addEvent, appendChat, chats, supportTeam, tickets } from "@/lib/support-tickets";
 import { grantRetake } from "@/lib/retakes";
+import { supportMembers } from "@/lib/teacher-team";
+import { logTeacher } from "@/lib/teacher-log";
+import type { TeacherUser } from "@/lib/teacher-auth";
 
 /**
  * Ticket actions shared by platform support (/api/admin/tickets/:id) and teachers (/api/instructor/requests/:id).
  *
  * Ownership: exactly one person holds a ticket (assignee). Platform support can transfer a ticket about a course
- * to that course's teacher (owner = "instructor", assignee = the teacher). The teacher answers in the same chat,
- * closes it, grants a retake, or sends it back to platform support. If the teacher hasn't answered within
+ * to that course's teacher (owner = "instructor"). It goes to the teacher's support department as a whole (assignee null,
+ * the first member to take it holds it) or to the teacher himself when he has no support department. They answer in the
+ * same chat, close it, grant a retake, or send it back to platform support. If the teacher hasn't answered within
  * INSTRUCTOR_SLA_MS the ticket shows up again for platform support, who can take it back.
  */
 export const INSTRUCTOR_SLA_MS = 24 * 60 * 60 * 1000;
 
 export type Side = "platform" | "instructor";
-export type Actor = { uid: string; name: string; role: string; side: Side };
+/** On the instructor side `uid` is the real person (teacher or member) and `teacher` is whose team it is. */
+export type Actor = { uid: string; name: string; role: string; side: Side; teacher?: TeacherUser };
+
+export function teacherActor(user: TeacherUser): Actor {
+    return { uid: user.actor.uid, name: user.actor.name, role: user.real.role, side: "instructor", teacher: user };
+}
+
+type Person = { uid: string; name: string };
+/**
+ * Who really holds a ticket that is with a teacher. A holder who left the support department doesn't count:
+ * the ticket is free for the team again, or with the teacher when no support member is left.
+ */
+export function teacherHolder(t: any, support: Person[]): Person | null {
+    if (t.assignee_id && t.assignee_id === t.instructor_id) return { uid: t.instructor_id, name: t.instructor_name };
+    const m = support.find((x) => x.uid === t.assignee_id);
+    if (m) return m;
+    return support.length ? null : { uid: t.instructor_id, name: t.instructor_name };
+}
 type Result = { status: number; body: any };
 const ok = (body: any = { ok: true }): Result => ({ status: 200, body });
 const err = (status: number, error: string): Result => ({ status, body: { error } });
@@ -25,12 +46,9 @@ export function isOverdue(t: any, now = Date.now()) {
     return t?.owner === "instructor" && t.status !== "closed" && !t.instructor_first_reply_at && now > (t.instructor_due_at || Infinity);
 }
 
-/** Who can open a ticket. Admin: all. Support: unassigned, their own, ones they transferred, and overdue teacher tickets. Teacher: theirs. */
+/** Platform support (tickets.manage) follows every ticket, also after a transfer. The teacher side sees only tickets sent to that teacher. */
 export function canSee(t: any, a: Actor) {
-    if (a.side === "instructor") return t.instructor_id === a.uid;
-    if (a.role === "admin") return true;
-    if (t.assignee_id === a.uid || t.transferred_by === a.uid || isOverdue(t)) return true;
-    return !t.assignee_id && t.status === "open";
+    return a.side === "platform" || t.instructor_id === a.teacher?.uid;
 }
 
 async function lessonTitles(courseIds: string[]) {
@@ -52,6 +70,11 @@ export async function ticketDetail(id: string, a: Actor): Promise<Result> {
     if (!s.exists) return err(404, "غير موجود");
     const t = s.data()!;
     if (!canSee(t, a)) return err(403, a.side === "instructor" ? "الطلب ده مش ليك" : "التذكرة دي مع حد تاني من الفريق");
+    const withTeacher = t.owner === "instructor" && t.status !== "closed";
+    const support = withTeacher ? await supportMembers(t.instructor_id) : [];
+    const holder = withTeacher ? teacherHolder(t, support) : null;
+    if (withTeacher) Object.assign(t, { assignee_id: holder?.uid || null, assignee_name: holder?.name || null });
+    const isOwner = !!a.teacher?.actor.isOwner;
     const [chat, ev] = await Promise.all([t.chat_key ? chats().doc(t.chat_key).get() : null, s.ref.collection("events").orderBy("at", "asc").limit(300).get()]);
 
     // the student's courses (for transfer) and submitted exams (for retakes)
@@ -83,11 +106,20 @@ export async function ticketDetail(id: string, a: Actor): Promise<Result> {
     return ok({
         ticket: { id: s.id, ...t, overdue: isOverdue(t) },
         messages: chat?.data()?.messages || [],
-        events: ev.docs.map((d) => ({ id: d.id, ...d.data() })),
+        // the teacher team's internal notes are their own business
+        events: ev.docs.map((d) => ({ id: d.id, ...(d.data() as any) })).filter((e) => !(a.side === "platform" && e.type === "note" && e.meta?.team === "instructor")),
         me: a.uid,
         side: a.side,
         isAdmin: a.role === "admin",
-        team: a.role === "admin" && a.side === "platform" ? await supportTeam() : undefined,
+        isOwner,
+        team:
+            a.side === "instructor"
+                ? isOwner && support.length
+                    ? [{ uid: t.instructor_id, name: a.name, role: "instructor" }, ...support.map((m) => ({ ...m, role: "teacher_assistant" }))]
+                    : undefined
+                : a.role === "admin"
+                  ? await supportTeam()
+                  : undefined,
         student_courses,
         student_exams,
     });
@@ -109,9 +141,17 @@ export async function ticketAction(id: string, a: Actor, body: any, request?: Re
     let title = "";
     const allowedHere: Record<Side, string[]> = {
         platform: ["take", "assign", "takeback", "message", "note", "close", "transfer", "retake"],
-        instructor: ["message", "note", "close", "return", "retake"],
+        instructor: ["take", "assign", "message", "note", "close", "return", "retake"],
     };
     if (!allowedHere[a.side].includes(action)) return err(400, "إجراء غير معروف");
+
+    if (a.side === "instructor") {
+        if (t.owner !== "instructor") return err(400, "الطلب ده رجع لدعم المنصة");
+        const support = await supportMembers(t.instructor_id);
+        const holder = teacherHolder(t, support);
+        if (action === "take" || action === "assign") return moveInsideTeam(id, a, action, String(body?.to || ""), support, request);
+        t = { ...t, assignee_id: holder?.uid || null, assignee_name: holder?.name || null };
+    }
 
     if (action === "take" || action === "assign" || action === "takeback") {
         let target = { uid: a.uid, name: a.name };
@@ -127,9 +167,9 @@ export async function ticketAction(id: string, a: Actor, body: any, request?: Re
                 if (!d) throw new Error("NOT_FOUND");
                 if (d.status === "closed") throw new Error("CLOSED");
                 if (d.assignee_id === target.uid && d.owner !== "instructor") throw new Error("SAME");
+                if (action !== "takeback" && d.owner === "instructor") throw new Error("WITH_TEACHER");
                 if (action === "take" && d.assignee_id) throw new Error(`TAKEN:${d.assignee_name}`);
                 if (action === "takeback" && !(d.owner === "instructor" && (isOverdue(d, now) || a.role === "admin"))) throw new Error("NOT_OVERDUE");
-                if (action === "assign" && d.owner === "instructor") throw new Error("WITH_TEACHER");
                 tx.update(ref, { status: "in_progress", owner: "platform", assignee_id: target.uid, assignee_name: target.name, assigned_at: now, assigned_by_name: action === "assign" ? a.name : null, updated_at: now });
                 return d;
             });
@@ -162,13 +202,14 @@ export async function ticketAction(id: string, a: Actor, body: any, request?: Re
 
         if (action === "message") {
             if (!text) return err(400, "اكتب الرسالة");
-            if (t.chat_key) await appendChat(t.chat_key, [{ role: "agent", text, by_name: a.name, by_team: team } as any], { agent_name: a.name });
+            if (t.chat_key) await appendChat(t.chat_key, [{ role: "agent", text, by_team: team, ...speaker(a) }], { agent_name: a.name });
             // first reply speed: per support member, measured from when they got the ticket
             const firstOfMember = a.side === "platform" && !(t.agent_reply || {})[a.uid];
             await ref.update({
                 updated_at: now,
                 last_agent_at: now,
                 ...(a.side === "instructor" && !t.instructor_first_reply_at ? { instructor_first_reply_at: now } : {}),
+                ...(a.side === "instructor" && !(t.team_reply || {})[a.uid] ? { [`team_reply.${a.uid}`]: Math.max(0, now - (t.assigned_at || t.transferred_at || now)) } : {}),
                 ...(firstOfMember ? { [`agent_reply.${a.uid}`]: Math.max(0, now - (t.assigned_at || t.created_at || now)) } : {}),
                 ...(a.side === "platform" && !t.first_agent_reply_at ? { first_agent_reply_at: now } : {}),
             });
@@ -201,6 +242,7 @@ export async function ticketAction(id: string, a: Actor, body: any, request?: Re
             const c = course.data()!;
             const teacher = await adminDb.collection("profiles").doc(c.instructor_id).get();
             const tName = teacher.data()?.full_name || c.instructor_name || "المدرس";
+            const toTeam = (await supportMembers(c.instructor_id)).length > 0;
             await ref.update({
                 owner: "instructor",
                 status: "in_progress",
@@ -208,9 +250,11 @@ export async function ticketAction(id: string, a: Actor, body: any, request?: Re
                 instructor_name: tName,
                 course_id: courseId,
                 course_title: c.title || courseId,
-                assignee_id: c.instructor_id,
-                assignee_name: tName,
-                assigned_at: now,
+                // to the support department as a whole; to the teacher himself when he has none
+                assignee_id: toTeam ? null : c.instructor_id,
+                assignee_name: toTeam ? null : tName,
+                assigned_at: toTeam ? null : now,
+                team_reply: {},
                 transferred_at: now,
                 transferred_by: a.uid,
                 transferred_by_name: a.name,
@@ -242,7 +286,7 @@ export async function ticketAction(id: string, a: Actor, body: any, request?: Re
             const lessonId = String(body?.lessonId || "");
             if (!ID.test(courseId) || !ID.test(lessonId)) return err(400, "اختار الامتحان");
             const r = await grantRetake(
-                { studentId: t.user_id, courseId, lessonId, reason: text || clean(body?.reason, 300), by: { uid: a.uid, name: a.name, role: a.side === "instructor" ? "instructor" : a.role === "admin" ? "admin" : "support" }, ticketId: id },
+                { studentId: t.user_id, courseId, lessonId, reason: text || clean(body?.reason, 300), by: { uid: a.uid, name: a.name, role: a.side === "instructor" ? "instructor" : a.role === "admin" ? "admin" : "support", teacherId: a.teacher?.uid }, ticketId: id },
                 request,
             );
             if (!r.ok) return err(r.status, r.error);
@@ -253,6 +297,11 @@ export async function ticketAction(id: string, a: Actor, body: any, request?: Re
         }
     }
 
+    if (a.teacher) {
+        await logTeacher(a.teacher, { dept: "support", action: `ticket_${action}`, title: title.replace("تذكرة", "طلب"), description: `${t.name}${text ? `: ${text.slice(0, 300)}` : ""}`, target_id: id, target_name: t.name }, request);
+        // the platform log only needs to know that the ticket came back
+        if (action !== "return") return ok();
+    }
     await logServerActivity(
         {
             action: `support_ticket_${action}`,
@@ -268,4 +317,58 @@ export async function ticketAction(id: string, a: Actor, body: any, request?: Re
         request,
     );
     return ok();
+}
+
+/** How the customer sees the person who answers: the teacher, or a named member of his team. */
+export function speaker(a: Actor): { by_name: string; by_member?: boolean } {
+    if (a.teacher && !a.teacher.actor.isOwner) return { by_name: `${a.name} (تيم مستر ${a.teacher.profile?.full_name || ""})`, by_member: true };
+    return { by_name: a.name };
+}
+
+/** take: a free ticket (the teacher may take it from a member). assign: the teacher gives it to a member or to himself. */
+async function moveInsideTeam(id: string, a: Actor, action: string, to: string, support: Person[], request?: Request): Promise<Result> {
+    const teacher = a.teacher!;
+    const owner = teacher.actor.isOwner;
+    let target: Person = { uid: a.uid, name: a.name };
+    if (action === "assign") {
+        if (!owner) return err(403, "التوزيع للمدرس بس");
+        const m = to === teacher.uid ? target : support.find((x) => x.uid === to);
+        if (!m) return err(400, "العضو ده مش في قسم دعم المستر");
+        target = m;
+    }
+    const ref = tickets().doc(id);
+    const now = Date.now();
+    let before: any;
+    try {
+        before = await adminDb.runTransaction(async (tx) => {
+            const d = (await tx.get(ref)).data();
+            if (!d || d.instructor_id !== teacher.uid || d.owner !== "instructor") throw new Error("GONE");
+            if (d.status === "closed") throw new Error("CLOSED");
+            const holder = teacherHolder(d, support);
+            if (holder?.uid === target.uid && d.assignee_id === target.uid) throw new Error("SAME");
+            if (holder && holder.uid !== a.uid && !owner) throw new Error(`TAKEN:${holder.name}`);
+            tx.update(ref, { assignee_id: target.uid, assignee_name: target.name, assigned_at: now, updated_at: now });
+            return { ...d, holder };
+        });
+    } catch (e: any) {
+        const m = String(e?.message || "");
+        if (m === "SAME") return ok();
+        if (m.startsWith("TAKEN:")) return err(409, `${m.slice(6)} ماسك الطلب ده`);
+        if (m === "CLOSED") return err(400, "الطلب مقفول");
+        if (m === "GONE") return err(400, "الطلب ده رجع لدعم المنصة");
+        throw e;
+    }
+    const text = target.uid === a.uid ? "استلم الطلب" : `اداه لـ ${target.name}`;
+    await addEvent(id, { type: "assigned", text: before.holder && before.holder.uid !== target.uid ? `${text} (كان مع ${before.holder.name})` : text, by: a.uid, by_name: a.name, meta: { team: "instructor", to: target.uid, to_name: target.name } });
+    await logTeacher(teacher, { dept: "support", action: `ticket_${action}`, title: `${target.uid === a.uid ? "استلام" : "توزيع"} طلب #${before.number}`, description: `${text} — الطالب ${before.name}`, target_id: id, target_name: before.name }, request);
+    return ok();
+}
+
+/**
+ * Which platform member gets the credit for a ticket. A ticket that is with a teacher counts as solved for whoever
+ * transferred it, and stops counting if it comes back.
+ */
+export function platformCredit(t: any): { uid: string; name: string; at: number } | null {
+    if (t.owner === "instructor") return t.transferred_by ? { uid: t.transferred_by, name: t.transferred_by_name || "—", at: t.transferred_at } : null;
+    return t.status === "closed" && t.closed_by ? { uid: t.closed_by, name: t.closed_by_name || "—", at: t.closed_at } : null;
 }

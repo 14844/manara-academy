@@ -19,6 +19,10 @@ export async function POST(request: Request) {
             return NextResponse.json({ error: "الحساب موقوف" }, { status: 403 });
         }
 
+        if (user.role === "teacher_assistant") {
+            return NextResponse.json({ error: "حساب عضو التيم مش بيشترك في كورسات" }, { status: 403 });
+        }
+
         // Per-user rate limit (also throttles coupon-code guessing)
         if (!(await checkRateLimitAsync(`enroll_${user.uid}`, 10, 60)).success) {
             return NextResponse.json({ error: "محاولات كثيرة، يرجى الانتظار دقيقة ثم المحاولة مجدداً" }, { status: 429 });

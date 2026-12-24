@@ -45,7 +45,8 @@ export const STAFF_ROLES = [
 ] as const
 
 export type StaffRole = (typeof STAFF_ROLES)[number]
-export type UserRole = "student" | "instructor" | "admin" | StaffRole
+/** teacher_assistant: a member of one teacher's team. The teacher creates the account; what it may do is in teacher_team/{uid}. */
+export type UserRole = "student" | "instructor" | "teacher_assistant" | "admin" | StaffRole
 
 const ROLE_PERMISSIONS: Record<StaffRole, readonly Permission[]> = {
     // خدمة العملاء: تشوف بيانات المستخدمين وتراجع/تفعّل/تعلّق الحسابات — بدون أي فلوس
@@ -90,6 +91,7 @@ const ROLE_PERMISSIONS: Record<StaffRole, readonly Permission[]> = {
 export const ROLE_LABELS: Record<UserRole, string> = {
     admin: "مدير المنصة",
     instructor: "مدرس",
+    teacher_assistant: "عضو تيم مدرس",
     student: "طالب",
     support_team: "فريق الدعم",
     finance_manager: "المدير المالي",
@@ -129,7 +131,7 @@ export function getRoleLabel(role: unknown): string {
 /** Where a user should land after login / when hitting the wrong dashboard. */
 export function getHomeRouteForRole(role: unknown): string {
     if (isBackofficeRole(role)) return "/admin"
-    if (role === "instructor") return "/instructor"
+    if (role === "instructor" || role === "teacher_assistant") return "/instructor"
     return "/dashboard"
 }
 
@@ -148,6 +150,7 @@ export const ADMIN_ROUTE_PERMISSIONS: { href: string; permission: Permission }[]
     { href: "/admin/settings", permission: "settings.manage" },
     { href: "/admin/plans", permission: "plans.manage" },
     { href: "/admin/team", permission: "team.view" },
+    { href: "/admin/tree", permission: "team.view" },
     { href: "/admin/tickets", permission: "tickets.manage" },
     { href: "/admin", permission: "dashboard.view" },
 ]

@@ -2,6 +2,7 @@ import { adminDb } from "@/lib/firebase/admin";
 import { NextResponse } from "next/server";
 import { BUNNY_CONFIG } from "@/lib/bunny/config";
 import { getServerAuth } from "@/lib/server-auth";
+import { hasDepartment, resolveTeacher } from "@/lib/teacher-auth";
 import crypto from "crypto";
 import { BUNNY_GUID_RE, canReviewCourseContent, extractStoragePath, isCourseScopedPath } from "@/lib/media-security";
 import { logServerActivity } from "@/lib/server-activity-logger";
@@ -43,7 +44,8 @@ export async function GET(request: Request) {
         if (!courseSnap.exists) {
             return NextResponse.json({ error: "Course not found" }, { status: 404 });
         }
-        const isInstructor = courseSnap.data()?.instructor_id === user.uid;
+        const team = user.role === "teacher_assistant" ? await resolveTeacher(user) : null;
+        const isInstructor = courseSnap.data()?.instructor_id === (team && hasDepartment(team, "content") ? team.uid : user.uid);
 
         if (!isInstructor) {
             const enrollmentRef = adminDb.doc(`enrollments/${user.uid}_${courseId}`);
@@ -165,7 +167,7 @@ export async function GET(request: Request) {
                 return NextResponse.json({ error: "فشل إنشاء رابط الفيديو الآمن" }, { status: 500 });
             }
 
-            logServerActivity({
+            if (user.role !== "instructor" && user.role !== "teacher_assistant") logServerActivity({
                 action: "video_token_generated",
                 category: "course",
                 title: "مشاهدة فيديو (مباشر)",
@@ -200,7 +202,7 @@ export async function GET(request: Request) {
             const token = crypto.createHash('sha256').update(tokenInput).digest('hex');
             const embedUrl = `https://iframe.mediadelivery.net/embed/${libraryId}/${guid}?token=${token}&expires=${expiration}&autoplay=true`;
             
-            logServerActivity({
+            if (user.role !== "instructor" && user.role !== "teacher_assistant") logServerActivity({
                 action: "video_token_generated",
                 category: "course",
                 title: "مشاهدة درس فيديو (Bunny)",

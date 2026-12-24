@@ -2,9 +2,7 @@
 
 import { useState, useEffect } from "react"
 import { useParams, useRouter } from "next/navigation"
-import { auth, db } from "@/lib/firebase/config"
-import { collection, query, where, getDocs, doc, getDoc } from "firebase/firestore"
-import { onAuthStateChanged } from "firebase/auth"
+import { teacherData } from "@/components/instructor/teacher-context"
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Progress } from "@/components/ui/progress"
@@ -31,35 +29,20 @@ export default function ClassReportPage() {
     const { courseId } = useParams()
     const router = useRouter()
     const [isLoading, setIsLoading] = useState(true)
-    const [instructor, setInstructor] = useState<any>(null)
     const [course, setCourse] = useState<any>(null)
     const [students, setStudents] = useState<any[]>([])
 
     useEffect(() => {
-        const unsubscribe = onAuthStateChanged(auth, (user) => {
-            if (user) {
-                setInstructor(user)
-                fetchClassData(user.uid)
-            } else {
-                router.push("/login")
-            }
-        })
-        return () => unsubscribe()
+        fetchClassData()
     }, [courseId])
 
-    async function fetchClassData(instructorId: string) {
+    async function fetchClassData() {
         setIsLoading(true)
         try {
             // 1. Fetch Course Info
-            const courseSnap = await getDoc(doc(db, "courses", courseId as string))
-            if (courseSnap.exists()) {
-                const cData = courseSnap.data()
-                if (cData.instructor_id !== instructorId) {
-                    toast.error("عذراً، لا تملك الصلاحية لعرض تقارير هذا الكورس")
-                    router.push("/instructor/reports")
-                    return
-                }
-                setCourse({ id: courseSnap.id, ...cData })
+            const found = (await teacherData("courses")).find((c) => c.id === courseId)
+            if (found) {
+                setCourse(found)
             } else {
                 toast.error("الكورس غير موجود")
                 router.push("/instructor/reports")

@@ -2,9 +2,6 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react"
 import Link from "next/link"
-import { useRouter } from "next/navigation"
-import { onAuthStateChanged } from "firebase/auth"
-import { collection, getDocs, query, where } from "firebase/firestore"
 import { BarChart3, Check, Copy, ExternalLink, Loader2, MessageCircle, PencilLine, Search } from "lucide-react"
 import { toast } from "sonner"
 import { AnalyticsSkeleton } from "@/components/skeletons"
@@ -14,7 +11,7 @@ import { Input } from "@/components/ui/input"
 import { Progress } from "@/components/ui/progress"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Textarea } from "@/components/ui/textarea"
-import { auth, db } from "@/lib/firebase/config"
+import { teacherData } from "@/components/instructor/teacher-context"
 import { isFollowable, waNumber } from "@/lib/parent-report"
 import { cheapestPlanWith } from "@/lib/plans"
 import { dateMs } from "@/lib/utils"
@@ -23,7 +20,6 @@ type ParentLink = { token: string; sent_at: string | null; note: string; weekly?
 const WEEK = 7 * 24 * 60 * 60 * 1000
 
 export default function InstructorReportsPage() {
-    const router = useRouter()
     const [loading, setLoading] = useState(true)
     const [courses, setCourses] = useState<any[]>([])
     const [courseId, setCourseId] = useState("")
@@ -37,23 +33,15 @@ export default function InstructorReportsPage() {
     const [note, setNote] = useState("")
     const [busy, setBusy] = useState(false)
 
-    useEffect(
-        () =>
-            onAuthStateChanged(auth, async (user) => {
-                if (!user) return router.push("/login")
-                try {
-                    const snap = await getDocs(query(collection(db, "courses"), where("instructor_id", "==", user.uid)))
-                    const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }))
-                    setCourses(list)
-                    setCourseId(list[0]?.id || "")
-                } catch {
-                    toast.error("الكورسات ما حمّلتش، حدّث الصفحة")
-                } finally {
-                    setLoading(false)
-                }
-            }),
-        [router],
-    )
+    useEffect(() => {
+        teacherData("courses")
+            .then((list) => {
+                setCourses(list)
+                setCourseId(list[0]?.id || "")
+            })
+            .catch(() => toast.error("الكورسات ما حمّلتش، حدّث الصفحة"))
+            .finally(() => setLoading(false))
+    }, [])
 
     const loadStudents = useCallback(async (id: string, isCurrent: () => boolean = () => true) => {
         setListState("loading")

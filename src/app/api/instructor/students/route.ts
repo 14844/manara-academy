@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { adminDb } from "@/lib/firebase/admin";
-import { getServerAuth } from "@/lib/server-auth";
+import { getTeacherAuth } from "@/lib/teacher-auth";
 
 /**
  * GET /api/instructor/students
@@ -10,8 +10,8 @@ import { getServerAuth } from "@/lib/server-auth";
  */
 export async function GET(request: Request) {
     try {
-        const user = await getServerAuth(request);
-        if (!user || (user.role !== "instructor" && user.role !== "admin")) {
+        const user = await getTeacherAuth(request, ["students", "grading"], { admin: true });
+        if (!user) {
             return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
         }
 

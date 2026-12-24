@@ -1,7 +1,7 @@
 "use client"
 
 import { useRouter } from "next/navigation"
-import { Check, Percent, X } from "lucide-react"
+import { Check, Percent, Users, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { PLAN_LIST, PLANS, formatRate } from "@/lib/plans"
@@ -57,6 +57,7 @@ export function PlanIntroDialog() {
                                 {PLAN_FEATURES.map((f) => (
                                     <FeatureFlag key={f.key} on={p.access[f.key]} icon={FEATURE_ICONS[f.key]} label={f.label} />
                                 ))}
+                                <FeatureFlag on={p.teamLimit > 0} icon={Users} label={p.teamLimit ? `تيم لحد ${p.teamLimit}` : "تيم مساعدين"} />
                             </div>
                         </li>
                     ))}

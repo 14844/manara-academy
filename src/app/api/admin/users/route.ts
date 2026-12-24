@@ -1,3 +1,4 @@
+import { releaseMemberTickets, teamCol } from "@/lib/teacher-team";
 import { NextResponse } from "next/server";
 import { adminAuth, adminDb } from "@/lib/firebase/admin";
 import { activityLogRole, getServerAuth, isAccountActive, requirePermission, type ServerUser } from "@/lib/server-auth";
@@ -52,6 +53,11 @@ async function handleSetRole(user: ServerUser, userId: string, newRole: unknown)
             oldRole = ((profile.role as UserRole) || "student");
             targetName = profile.full_name || priv.email || userId;
             statusChangedTo = null;
+
+            // A teacher controls the password of his team accounts, so such an account can never get another role.
+            if (oldRole === "teacher_assistant") {
+                throw new RoleChangeError("ده حساب عضو في تيم مدرس، مايتغيرش دوره", 400);
+            }
 
             if (oldRole === role) return;
 
@@ -237,6 +243,12 @@ export async function POST(request: Request) {
                 target_user_id: userId,
                 metadata: { target_user_id: userId, new_status: status }
             }).catch(() => {});
+
+            // a blocked member of a teacher team leaves the tickets he was holding to the rest of the team
+            if (!["active", "approved"].includes(status)) {
+                const member = (await teamCol().doc(userId).get()).data();
+                if (member?.instructor_id) await releaseMemberTickets(member.instructor_id, userId).catch((e) => console.error("release tickets:", e));
+            }
 
             return NextResponse.json({ success: true });
         }

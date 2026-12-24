@@ -1,27 +1,25 @@
 import { NextResponse } from "next/server";
 import { requirePermission } from "@/lib/server-auth";
 import { supportTeam, tickets } from "@/lib/support-tickets";
-import { canSee, isOverdue, type Actor } from "@/lib/ticket-actions";
+import { isOverdue, platformCredit } from "@/lib/ticket-actions";
 
 const dayKey = (ms: number) => new Date(ms).toLocaleDateString("en-CA", { timeZone: "Africa/Cairo" });
 
 /**
  * GET /api/admin/tickets
- *  support member → unassigned tickets, their own, ones they transferred to a teacher, overdue teacher tickets
- *  admin          → everything + per-member stats + per-teacher stats (open, overdue, avg first reply, sent back)
+ *  support member → every ticket (also after a transfer to a teacher)
+ *  admin          → + per-member stats + per-teacher stats (open, overdue, avg first reply, sent back)
+ * A ticket that is with a teacher counts as solved for whoever transferred it, until it comes back.
  */
 export async function GET(request: Request) {
     const user = await requirePermission(request, "tickets.manage");
     if (!user) return NextResponse.json({ error: "غير مصرح" }, { status: 403 });
     const isAdmin = user.role === "admin";
-    const actor: Actor = { uid: user.uid, name: user.profile?.full_name || user.email || "", role: user.role, side: "platform" };
     const now = Date.now();
     const snap = await tickets().orderBy("created_at", "desc").limit(1000).get();
     const all = snap.docs.map((d) => {
         const x = d.data();
         return {
-            raw: x,
-            row: {
                 id: d.id,
                 number: x.number,
                 status: x.status,
@@ -50,11 +48,10 @@ export async function GET(request: Request) {
                 instructor_first_reply_at: x.instructor_first_reply_at || null,
                 returned_count: x.returned_count || 0,
                 overdue: isOverdue(x, now),
-            },
+                credit: platformCredit(x),
         };
     });
-    const list = all.filter((t) => canSee(t.raw, actor)).map((t) => t.row);
-    const rows = all.map((t) => t.row);
+    const rows = all;
 
     let team: any[] | undefined;
     let instructors: any[] | undefined;
@@ -63,10 +60,10 @@ export async function GET(request: Request) {
         const members = await supportTeam();
         team = members.map((m) => {
             const mine = rows.filter((t) => t.assignee_id === m.uid && t.owner !== "instructor");
-            const closed = rows.filter((t) => t.status === "closed" && t.closed_at && t.assignee_id === m.uid);
-            const per = days.map((k) => closed.filter((t) => dayKey(t.closed_at!) === k).length);
-            const transferred = rows.filter((t) => t.transferred_by_name === m.name).length;
-            return { ...m, active: mine.filter((t) => t.status === "in_progress").length, today: per[0], yesterday: per[1], before: per[2], total: closed.length, transferred };
+            const done = rows.filter((t) => t.credit?.uid === m.uid);
+            const per = days.map((k) => done.filter((t) => dayKey(t.credit!.at) === k).length);
+            const transferred = done.filter((t) => t.owner === "instructor").length;
+            return { ...m, active: mine.filter((t) => t.status === "in_progress").length, today: per[0], yesterday: per[1], before: per[2], total: done.length, transferred };
         });
         const byTeacher: Record<string, any> = {};
         for (const t of rows) {
@@ -80,5 +77,5 @@ export async function GET(request: Request) {
         }
         instructors = Object.values(byTeacher).map(({ replies, ...s }: any) => ({ ...s, avg_reply_min: replies.length ? Math.round(replies.reduce((a: number, b: number) => a + b, 0) / replies.length) : null }));
     }
-    return NextResponse.json({ tickets: list, me: { uid: user.uid, name: user.profile?.full_name || user.email }, isAdmin, team, instructors });
+    return NextResponse.json({ tickets: rows, me: { uid: user.uid, name: user.profile?.full_name || user.email }, isAdmin, team, instructors });
 }

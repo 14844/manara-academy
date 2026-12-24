@@ -3,6 +3,8 @@ import { supabaseAdmin, SUPABASE_BUCKET } from "@/lib/supabase/admin"
 import { getActiveServerAuth, logActor, logRouteFailure } from "@/lib/server-auth"
 import { logServerActivity } from "@/lib/server-activity-logger"
 import { isStaffRole } from "@/lib/permissions"
+import { hasDepartment, resolveTeacher } from "@/lib/teacher-auth"
+import { logTeacher } from "@/lib/teacher-log"
 import { checkCourseOwnership, normalizeImageMime, withImageExtension } from "@/lib/media-security"
 
 export const runtime = 'nodejs'
@@ -41,8 +43,9 @@ const ALLOWED_TYPES: Record<string, string[]> = {
  * Flow: Client requests signed URL → Client uploads directly to Supabase Storage → No Vercel limit
  */
 export async function POST(request: NextRequest) {
-    const user = await getActiveServerAuth(request)
-    if (!user) {
+    const signedIn = await getActiveServerAuth(request)
+    let user = signedIn
+    if (!user || !signedIn) {
         return NextResponse.json({ error: "يجب تسجيل الدخول أولاً" }, { status: 401 })
     }
     if (user.status === "blocked" || user.status === "suspended") {
@@ -64,6 +67,14 @@ export async function POST(request: NextRequest) {
     }
 
     // Role-based permissions
+    // Teacher's team: course files go in as the teacher's own (content department only); a member's photo stays his
+    const teacher = rawFolder !== "avatars" && (user.role === "teacher_assistant" || user.role === "instructor") ? await resolveTeacher(user) : null
+    if (user.role === "teacher_assistant" && rawFolder !== "avatars") {
+        if (!teacher || !hasDepartment(teacher, "content")) {
+            return NextResponse.json({ error: "غير مصرح لك برفع الملفات في هذا القسم" }, { status: 403 })
+        }
+        user = teacher
+    }
     if (user.role === "student") {
         if (rawFolder !== "avatars" && rawFolder !== "payment_proofs") {
             return NextResponse.json({ 
@@ -170,7 +181,8 @@ export async function POST(request: NextRequest) {
             finalUrl = storagePath
         }
 
-        await logServerActivity({
+        if (teacher) await logTeacher(teacher, { dept: "content", action: "file_uploaded", title: "رفع ملف", description: `رفع "${finalFileName}" (${rawFolder === "videos" ? "فيديو" : rawFolder === "files" ? "ملف" : "صورة"})`, target_id: courseId || undefined }, request)
+        else await logServerActivity({
             action: "file_upload_started",
             category: rawFolder === "avatars" ? "client" : "course",
             title: "بدء رفع ملف",
@@ -197,7 +209,7 @@ export async function POST(request: NextRequest) {
             title: "فشل إنشاء رابط رفع",
             description: "تعذر إنشاء رابط رفع موقّع للملف",
             error: err,
-            user,
+            user: signedIn,
         })
         return NextResponse.json({ error: "خطأ داخلي أثناء إنشاء رابط الرفع" }, { status: 500 })
     }
