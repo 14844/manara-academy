@@ -53,13 +53,15 @@ export async function POST(request: Request) {
             if (reqs.some(r => r.status === "pending")) {
                 throw new Error("PENDING_EXISTS");
             }
-            const times = reqs
-                .map(r => new Date(r.created_at || r.requested_at).getTime())
-                .filter(n => Number.isFinite(n));
+            // A rejected request gave the money back, so it does not use up the 7 days
+            const timeOf = (r: FirebaseFirestore.DocumentData) => new Date(r.created_at || r.requested_at).getTime();
+            const times = reqs.filter(r => r.status !== "rejected").map(timeOf).filter(n => Number.isFinite(n));
+            const rejectedTimes = reqs.filter(r => r.status === "rejected").map(timeOf);
             const lastAt = privSnap.data()?.last_withdrawal_request_at;
             if (lastAt) {
                 const n = new Date(lastAt).getTime();
-                if (Number.isFinite(n)) times.push(n);
+                // this stamp is written together with the request: skip it when that request was the rejected one
+                if (Number.isFinite(n) && !rejectedTimes.some(x => Math.abs(x - n) < 5000)) times.push(n);
             }
             const lastReqTime = times.length ? Math.max(...times) : 0;
             const diffMs = Date.now() - lastReqTime;

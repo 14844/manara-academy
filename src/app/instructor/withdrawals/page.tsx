@@ -236,7 +236,8 @@ export default function InstructorWithdrawalsPage() {
         new Date(b.requested_at || b.created_at).getTime() - new Date(a.requested_at || a.created_at).getTime()
     )
     const hasPending = sortedRequests.some(r => r.status === "pending")
-    const latestReq = sortedRequests[0]
+    // a rejected request does not count towards the 7 days (same rule as the request API)
+    const latestReq = sortedRequests.find(r => r.status !== "rejected")
     const lastReqTime = latestReq ? new Date(latestReq.requested_at || latestReq.created_at).getTime() : 0
     const sevenDaysMs = 7 * 24 * 60 * 60 * 1000
     const diffMs = Date.now() - lastReqTime
@@ -472,7 +473,7 @@ export default function InstructorWithdrawalsPage() {
                                                 {req.status === 'pending' && <Badge className="bg-orange-500/10 text-orange-600 border-orange-200">قيد المراجعة</Badge>}
                                                 {req.status === 'paid' && <Badge className="bg-green-500/10 text-green-600 border-green-200">تم الدفع</Badge>}
                                                 {req.status === 'rejected' && <Badge variant="destructive">مرفوض</Badge>}
-                                                {req.status === 'rejected' && req.rejection_reason && <p className="mt-1.5 min-w-40 text-xs leading-relaxed">السبب: {req.rejection_reason}. المبلغ رجع لمحفظتك.</p>}
+                                                {req.status === 'rejected' && req.rejection_reason && <p className="mt-1.5 min-w-40 text-xs leading-relaxed">السبب: {req.rejection_reason}. المبلغ رجع لمحفظتك، وتقدر تطلب تاني.</p>}
                                             </td>
                                             <td className="p-4 text-center">
                                                 {req.status === 'paid' && (
