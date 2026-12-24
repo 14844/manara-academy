@@ -151,7 +151,7 @@ export async function POST(request: Request) {
                 attendance_rate: totalLessons > 0 ? Math.round((completedCount / totalLessons) * 100) : 0,
                 completed_lessons_count: completedCount,
                 total_lessons_count: totalLessons,
-                last_accessed: enrollmentData.last_accessed || null,
+                last_accessed: enrollmentData.last_accessed || (completedCount ? enrollmentData.updated_at : null) || null,
                 progress: enrollmentData.progress || 0,
                 average_score: avgScore,
             },

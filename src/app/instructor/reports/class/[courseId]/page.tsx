@@ -463,7 +463,7 @@ export default function ClassReportPage() {
                                     <TableHead className="text-right font-black text-zinc-700">المحاضرات المكتملة</TableHead>
                                     <TableHead className="text-right font-black text-zinc-700">نسبة التقدم</TableHead>
                                     <TableHead className="text-right font-black text-zinc-700">متوسط الدرجات</TableHead>
-                                    <TableHead className="text-right font-black text-zinc-700">آخر دخول للمنصة</TableHead>
+                                    <TableHead className="text-right font-black text-zinc-700">آخر نشاط</TableHead>
                                 </TableRow>
                             </TableHeader>
                             <TableBody>
@@ -508,7 +508,7 @@ export default function ClassReportPage() {
                                             {student.lastAccessed ? (
                                                 new Date(student.lastAccessed).toLocaleDateString("ar-EG")
                                             ) : (
-                                                <span className="text-zinc-300 italic font-medium">لم يدخل بعد</span>
+                                                <span className="text-zinc-300 italic font-medium">مفيش نشاط لسه</span>
                                             )}
                                         </TableCell>
                                     </TableRow>

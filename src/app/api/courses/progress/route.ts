@@ -73,7 +73,7 @@ export async function POST(request: Request) {
                 completed_lessons: newCompleted,
                 progress: newProgress,
                 last_lesson_id: lessonId,
-                last_accessed_lesson: lessonId,
+                last_accessed_lesson: lessonId, last_accessed: new Date().toISOString(),
                 updated_at: new Date().toISOString(),
             });
         });

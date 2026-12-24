@@ -114,7 +114,7 @@ export async function GET(request: Request) {
                 progress: enr.progress || 0,
                 completedLessons: enr.completed_lessons?.length || 0,
                 totalLessons,
-                lastAccessed: enr.last_accessed || null,
+                lastAccessed: enr.last_accessed || (enr.completed_lessons?.length ? enr.updated_at : null) || null,
                 submissions: subs,
                 enrollmentId: enr.id,
             };
@@ -221,7 +221,7 @@ export async function GET(request: Request) {
                             progress: enr.progress || 0,
                             completedLessons: enr.completed_lessons?.length || 0,
                             totalLessons: sTotalLessons,
-                            lastAccessed: enr.last_accessed || null,
+                            lastAccessed: enr.last_accessed || (enr.completed_lessons?.length ? enr.updated_at : null) || null,
                             submissions: subs,
                             scheduleId: sched.id,
                         });

@@ -34,6 +34,7 @@ import {
 import { Label } from "@/components/ui/label"
 import { Input } from "@/components/ui/input"
 import { TablePageSkeleton } from "@/components/skeletons"
+import { dateMs, formatDateTime } from "@/lib/utils"
 
 export default function InstructorGradingPage() {
     const router = useRouter()
@@ -92,7 +93,7 @@ export default function InstructorGradingPage() {
             const filteredSubs = subsSnap.docs
                 .map(doc => ({ id: doc.id, ...(doc.data() as any) }))
                 .filter(sub => courseIds.includes(sub.course_id))
-                .sort((a: any, b: any) => (b.submitted_at?.seconds || 0) - (a.submitted_at?.seconds || 0))
+                .sort((a: any, b: any) => dateMs(b.submitted_at) - dateMs(a.submitted_at))
 
             setPendingSubmissions(filteredSubs)
 
@@ -130,6 +131,8 @@ export default function InstructorGradingPage() {
         setSelectedSubmission(sub)
         setIsGradingSheetOpen(true)
         setGradingScores({})
+        setGradingNotes({})
+        setCurrentExamData(null) // never show the previous student's exam
 
         const courseData = coursesMap.get(sub.course_id)
         if (courseData) {
@@ -168,9 +171,9 @@ export default function InstructorGradingPage() {
             toast.success(`تم التصحيح! الدرجة النهائية ${data.score}%`)
             setIsGradingSheetOpen(false)
             setPendingSubmissions(prev => prev.filter(s => s.id !== selectedSubmission.id))
-        } catch (error) {
+        } catch (error: any) {
             console.error("Error saving grades:", error)
-            toast.error("حدث خطأ أثناء حفظ التصحيح")
+            toast.error(error?.message || "حدث خطأ أثناء حفظ التصحيح")
         } finally {
             setIsSubmittingGrade(false)
         }
@@ -233,7 +236,7 @@ export default function InstructorGradingPage() {
                                                     </span>
                                                     <span className="flex items-center gap-1 bg-muted px-2 py-0.5 rounded-md">
                                                         <Calendar className="h-3 w-3" />
-                                                        {sub.submitted_at?.seconds ? new Date(sub.submitted_at.seconds * 1000).toLocaleString('ar-EG') : "غير معروف"}
+                                                        {formatDateTime(sub.submitted_at) || "غير معروف"}
                                                     </span>
                                                 </div>
                                             </div>
@@ -272,7 +275,7 @@ export default function InstructorGradingPage() {
                                         <p className="text-[10px] text-muted-foreground font-bold">{coursesMap.get(selectedSubmission.course_id)?.title}</p>
                                     </div>
                                 </div>
-                                <p className="text-[10px] text-muted-foreground font-bold">تاريخ التسليم: {selectedSubmission.submitted_at?.seconds ? new Date(selectedSubmission.submitted_at.seconds * 1000).toLocaleString('ar-EG') : "غير معروف"}</p>
+                                <p className="text-[10px] text-muted-foreground font-bold">تاريخ التسليم: {formatDateTime(selectedSubmission.submitted_at) || "غير معروف"}</p>
                             </div>
 
                             {currentExamData.questions.map((q: any, idx: number) => {

@@ -5,6 +5,20 @@ export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs))
 }
 
+/** Any stored date (ISO string, number, Firestore Timestamp) as milliseconds; 0 when missing or unreadable. */
+export function dateMs(value: any): number {
+  if (!value) return 0
+  if (typeof value === "number") return value
+  if (typeof value.seconds === "number") return value.seconds * 1000
+  return Date.parse(value) || 0
+}
+
+/** "24 ديسمبر 2026 في 3:30 م", or an empty string when there is no date. */
+export function formatDateTime(value: any): string {
+  const ms = dateMs(value)
+  return ms ? new Date(ms).toLocaleString("ar-EG", { dateStyle: "medium", timeStyle: "short" }) : ""
+}
+
 export function sanitizeFilename(filename: string): string {
   // Extract extension
   const parts = filename.split('.')

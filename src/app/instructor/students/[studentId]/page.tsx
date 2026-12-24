@@ -45,6 +45,7 @@ import { Label } from "@/components/ui/label"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { AnalyticsSkeleton } from "@/components/skeletons"
+import { dateMs, formatDateTime } from "@/lib/utils"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog"
 
 export default function StudentProfilePage() {
@@ -95,6 +96,9 @@ export default function StudentProfilePage() {
         setSelectedSubmission(sub)
         setIsGradingSheetOpen(true)
         setGradingScores({})
+        setGradingNotes({})
+        setCurrentExamData(null) // never show the previous exam
+        let found = false
 
         // Fetch original exam/lesson data to get the questions
         try {
@@ -105,6 +109,7 @@ export default function StudentProfilePage() {
                 const lesson = courseData.modules?.flatMap((m: any) => m.lessons).find((l: any) => String(l.id) === String(sub.lesson_id))
                 if (lesson && lesson.questions) {
                     setCurrentExamData(lesson)
+                    found = true
 
                     // Initialize scores for essay questions
                     const initialScores: Record<string, number> = {}
@@ -117,6 +122,7 @@ export default function StudentProfilePage() {
                     setGradingNotes({ ...(sub.grading_notes || {}) })
                 }
             }
+            if (!found) toast.error("الامتحان ده اتمسح من الكورس، فأسئلته مش متاحة")
         } catch (error) {
             console.error("Error fetching exam data for grading:", error)
             toast.error("فشل في تحميل بيانات الاختبار")
@@ -140,9 +146,9 @@ export default function StudentProfilePage() {
             toast.success(`تم حفظ التصحيح! الدرجة النهائية ${data.score}%`)
             setIsGradingSheetOpen(false)
             fetchStudentData(instructor?.uid) // Refresh data
-        } catch (error) {
+        } catch (error: any) {
             console.error("Error saving grades:", error)
-            toast.error("حدث خطأ أثناء حفظ التصحيح")
+            toast.error(error?.message || "حدث خطأ أثناء حفظ التصحيح")
         } finally {
             setIsSubmittingGrade(false)
         }
@@ -194,11 +200,10 @@ export default function StudentProfilePage() {
             const enrollmentsQ = query(
                 collection(db, "enrollments"),
                 where("instructor_id", "==", instructorId),
-                where("student_id", "==", studentId),
-                where("course_id", "in", courseIds)
+                where("student_id", "==", studentId)
             )
             const enrollmentsSnap = await getDocs(enrollmentsQ)
-            setEnrollments(enrollmentsSnap.docs.map(doc => ({
+            setEnrollments(enrollmentsSnap.docs.filter(doc => coursesMap.has(doc.data().course_id)).map(doc => ({
                 id: doc.id,
                 ...doc.data(),
                 courseTitle: coursesMap.get(doc.data().course_id)?.title || "كورس غير معروف"
@@ -211,7 +216,7 @@ export default function StudentProfilePage() {
                 where("student_id", "==", studentId)
             )
             const subsSnap = await getDocs(subsQ)
-            const allSubs = subsSnap.docs.map(doc => doc.data())
+            const allSubs = subsSnap.docs.map(doc => ({ ...(doc.data() as any), id: doc.id }))
             // Filter submissions to only those belonging to instructor's courses
             setSubmissions(allSubs.filter(s => courseIds.includes(s.course_id)))
 
@@ -251,8 +256,7 @@ export default function StudentProfilePage() {
 
     const onHold = enrollments.some((e) => e.status === "on_hold")
 
-    // submitted_at is an ISO string on new submissions and a Timestamp on old ones
-    const subTime = (s: any) => (s?.submitted_at?.seconds ? s.submitted_at.seconds * 1000 : Date.parse(s?.submitted_at || "") || 0)
+    const subTime = (s: any) => dateMs(s?.submitted_at)
     const lessonTitle = (s: any) => {
         for (const m of instructorCourses.get(s.course_id)?.modules || []) for (const l of m.lessons || []) if (String(l.id) === String(s.lesson_id)) return l.title
         return ""
@@ -466,9 +470,9 @@ export default function StudentProfilePage() {
                                                 <div className="space-y-2">
                                                     <div className="flex justify-between text-xs font-bold px-1">
                                                         <span>نسبة الإنجاز</span>
-                                                        <span>{enr.progress}%</span>
+                                                        <span>{enr.progress || 0}%</span>
                                                     </div>
-                                                    <Progress value={enr.progress} className="h-2.5" />
+                                                    <Progress value={enr.progress || 0} className="h-2.5" />
                                                 </div>
                                                 <div className="flex items-center gap-4 text-xs text-muted-foreground font-bold">
                                                     <span className="flex items-center gap-1.5 bg-muted/50 px-3 py-1 rounded-full">
@@ -551,7 +555,7 @@ export default function StudentProfilePage() {
                                                             {lessonTitle(sub) || (sub.type === 'assignment' ? "واجب منزلي" : "اختبار")} - {instructorCourses.get(sub.course_id)?.title || "الكورس"}
                                                         </p>
                                                         <p className="text-xs text-muted-foreground font-bold">
-                                                            {subTime(sub) ? new Date(subTime(sub)).toLocaleString('ar-EG', { dateStyle: "medium", timeStyle: "short" }) : "غير معروف"}
+                                                            {formatDateTime(sub.submitted_at) || "غير معروف"}
                                                         </p>
                                                         <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
                                                             <span className={`text-[11px] font-bold rounded-full px-2 py-0.5 ${(sub.attempt || 1) > 1 ? "bg-violet-500/15 text-violet-700 dark:text-violet-300" : "bg-muted text-muted-foreground"}`}>
@@ -616,7 +620,7 @@ export default function StudentProfilePage() {
                         <div className="py-8 space-y-8">
                             <div className="bg-primary/5 p-4 rounded-xl border border-primary/10 mb-6">
                                 <h4 className="font-bold text-primary mb-1">{instructorCourses.get(selectedSubmission.course_id)?.title}</h4>
-                                <p className="text-xs text-muted-foreground font-bold">تاريخ التسليم: {selectedSubmission.submitted_at?.seconds ? new Date(selectedSubmission.submitted_at.seconds * 1000).toLocaleString('ar-EG') : "غير معروف"}</p>
+                                <p className="text-xs text-muted-foreground font-bold">تاريخ التسليم: {formatDateTime(selectedSubmission.submitted_at) || "غير معروف"}</p>
                             </div>
 
                             {currentExamData.questions.map((q: any, idx: number) => {
@@ -673,7 +677,7 @@ export default function StudentProfilePage() {
                     )}
 
                     <SheetFooter className="mt-8 border-t pt-6">
-                        <Button className="w-full h-14 text-lg font-bold gap-2" onClick={saveGrades} disabled={isSubmittingGrade}>
+                        <Button className="w-full h-14 text-lg font-bold gap-2" onClick={saveGrades} disabled={isSubmittingGrade || !currentExamData}>
                             {isSubmittingGrade ? <Loader2 className="h-5 w-5 animate-spin" /> : <CheckCircle className="h-5 w-5" />}
                             اعتماد التصحيح وحفظ النتيجة
                         </Button>
