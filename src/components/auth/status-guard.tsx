@@ -17,7 +17,7 @@ export function getLabsNext(): string | null {
 }
 
 const PUBLIC_PATHS = [
-    "/", "/login", "/signup", "/about", "/faq", "/terms", "/privacy", "/refund", "/students",
+    "/", "/login", "/signup", "/forgot-password", "/about", "/faq", "/terms", "/privacy", "/refund", "/students",
 ]
 
 /** Pages a signed-out visitor may open. Everything else needs an account. */

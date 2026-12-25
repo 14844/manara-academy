@@ -1,5 +1,5 @@
 import { createHash } from "crypto";
-import { adminDb } from "@/lib/firebase/admin";
+import { adminAuth, adminDb } from "@/lib/firebase/admin";
 
 /**
  * Escalating account lockout against password guessing.
@@ -47,6 +47,27 @@ export async function recordFailure(email: string, ip: string): Promise<{ locked
         t.set(r, { fails, level, locked_until, last_fail_at: now, last_ip: ip.slice(0, 100), email_hint: email.replace(/^(.{2}).*(@.*)$/, "$1***$2") }, { merge: true });
         return { lockedFor, left: lockedFor ? 0 : MAX_FAILS - fails };
     });
+}
+
+/** The owner asked for a reset link (see clearLockAfterReset). */
+export async function markResetRequested(email: string) {
+    await ref(email).set({ reset_requested_at: Date.now() }, { merge: true });
+}
+
+/**
+ * A locked account opens as soon as its owner really changed the password from the emailed link:
+ * Firebase moves tokensValidAfterTime forward on a password change, so it must be newer than the request.
+ * Asking for the link alone never opens the lock.
+ */
+export async function clearLockAfterReset(email: string): Promise<boolean> {
+    const d = (await ref(email).get()).data();
+    if (!d?.reset_requested_at) return false;
+    const account = await adminAuth.getUserByEmail(email).catch(() => null);
+    const changedAt = account?.tokensValidAfterTime ? Date.parse(account.tokensValidAfterTime) : 0;
+    // both must be older than the change: the request and the last wrong password
+    if (changedAt < Math.max(d.reset_requested_at, d.last_fail_at || 0)) return false;
+    await recordSuccess(email);
+    return true;
 }
 
 export async function recordSuccess(email: string) {

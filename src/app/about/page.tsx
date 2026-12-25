@@ -51,7 +51,7 @@ export default function AboutPage() {
                                 {[
                                     "توفير محتوى تعليمي متنوع لجميع المراحل الدراسية.",
                                     "حماية حقوق الملكية الفكرية للمعلمين عبر تقنيات أمان متطورة.",
-                                    "دعم الطلاب بأدوات تتبع التقدم والشهادات المعتمدة."
+                                    "دعم الطلاب بأدوات تتبع التقدم، وصفحة متابعة لولي الأمر."
                                 ].map((item, i) => (
                                     <li key={i} className="flex items-center gap-3 font-medium">
                                         <Award className="h-5 w-5 text-primary" />

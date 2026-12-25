@@ -5,7 +5,7 @@ import { Progress } from "@/components/ui/progress"
 import { courseProgress } from "@/lib/course-progress"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
-import { BookOpen, Trophy, Clock, PlayCircle, Settings, UserCircle, Wallet, Search } from "lucide-react"
+import { BookOpen, Clock, PlayCircle, Settings, UserCircle, Wallet, Search } from "lucide-react"
 import Link from "next/link"
 
 import { useState, useEffect } from "react"
@@ -153,7 +153,7 @@ export default function StudentDashboard() {
                     </div>
 
                     {/* Stats Overview */}
-                    <div className="grid gap-4 md:grid-cols-4">
+                    <div className="grid gap-4 md:grid-cols-3">
                         <Card className="relative overflow-hidden group">
                             <div className="absolute top-0 right-0 w-32 h-32 bg-primary/5 rounded-full -mr-16 -mt-16 transition-transform group-hover:scale-110" />
                             <CardHeader className="flex flex-row items-center justify-between pb-2">
@@ -162,16 +162,6 @@ export default function StudentDashboard() {
                             </CardHeader>
                             <CardContent>
                                 <div className="text-3xl font-black">{enrolledCourses.length}</div>
-                            </CardContent>
-                        </Card>
-                        <Card className="relative overflow-hidden group">
-                            <div className="absolute top-0 right-0 w-32 h-32 bg-primary/5 rounded-full -mr-16 -mt-16 transition-transform group-hover:scale-110" />
-                            <CardHeader className="flex flex-row items-center justify-between pb-2">
-                                <CardTitle className="text-xs font-bold text-muted-foreground">الشهادات المكتسبة</CardTitle>
-                                <Trophy className="h-4 w-4 text-primary" />
-                            </CardHeader>
-                            <CardContent>
-                                <div className="text-3xl font-black">٠</div>
                             </CardContent>
                         </Card>
                         <Card className="relative overflow-hidden group">

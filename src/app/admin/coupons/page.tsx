@@ -43,6 +43,7 @@ import {
 } from "@/components/ui/select"
 import { Skeleton } from "@/components/ui/skeleton"
 import { couponSourceOf } from "@/lib/sales"
+import { CouponImpact, couponImpact } from "@/components/admin/coupon-impact"
 
 function CouponSourceBadge({ coupon }: { coupon: any }) {
     const source = couponSourceOf(coupon)
@@ -69,6 +70,17 @@ export default function AdminCouponsPage() {
     const [discountPercent, setDiscountPercent] = useState("")
     const [maxUses, setMaxUses] = useState("100")
     const [targetCourse, setTargetCourse] = useState("all")
+    const [lossAccepted, setLossAccepted] = useState(false)
+
+    // "All courses" is worked out on the most expensive course: the worst case, not the average
+    const topPrice = Math.max(0, ...courses.map(c => c.price))
+    const impactPrice = targetCourse === "all" ? topPrice || 300 : courses.find(c => c.id === targetCourse)?.price || 0
+    const percent = Number(discountPercent)
+    const showImpact = impactPrice > 0 && percent > 0 && percent <= 100
+    const losesMoney = showImpact && couponImpact(impactPrice, percent).some(r => r.net < 0)
+
+    // a new number means a new loss, so ask again
+    useEffect(() => { setLossAccepted(false) }, [discountPercent, maxUses, targetCourse])
 
     useEffect(() => {
         fetchData()
@@ -84,7 +96,7 @@ export default function AdminCouponsPage() {
 
             // Fetch Courses for the dropdown
             const coursesSnap = await getDocs(collection(db, "courses"))
-            setCourses(coursesSnap.docs.map(doc => ({ id: doc.id, title: doc.data().title })))
+            setCourses(coursesSnap.docs.map(doc => ({ id: doc.id, title: doc.data().title, price: Number(doc.data().price) || 0 })))
         } catch (error) {
             console.error("Error fetching data:", error)
             toast.error("حدث خطأ أثناء تحميل البيانات")
@@ -103,6 +115,11 @@ export default function AdminCouponsPage() {
         const percentNum = Number(discountPercent)
         if (percentNum <= 0 || percentNum > 100) {
             toast.error("النسبة المئوية يجب أن تكون بين 1 و 100")
+            return
+        }
+
+        if (losesMoney && !lossAccepted) {
+            toast.error("الكوبون ده ممكن يخسّرك. راجع الحساب ووافق عليه الأول")
             return
         }
 
@@ -260,6 +277,17 @@ export default function AdminCouponsPage() {
                                             </SelectContent>
                                         </Select>
                                     </div>
+
+                                    {showImpact && (
+                                        <CouponImpact
+                                            price={impactPrice}
+                                            basis={targetCourse !== "all" ? "course" : topPrice ? "top" : "example"}
+                                            percent={percent}
+                                            maxUses={Number(maxUses) || 100}
+                                            accepted={lossAccepted}
+                                            onAccept={setLossAccepted}
+                                        />
+                                    )}
 
                                     <Button 
                                         type="submit" 

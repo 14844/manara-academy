@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { adminAuth } from "@/lib/firebase/admin";
 import { checkRateLimitAsync, getClientIp } from "@/lib/rate-limiter";
 import { logServerActivity } from "@/lib/server-activity-logger";
-import { lockRemaining, lockText, recordFailure, recordSuccess } from "@/lib/login-lockout";
+import { clearLockAfterReset, lockRemaining, lockText, recordFailure, recordSuccess } from "@/lib/login-lockout";
 
 /**
  * POST /api/auth/login { email, password }
@@ -23,7 +23,7 @@ export async function POST(request: Request) {
     }
 
     const remaining = await lockRemaining(email);
-    if (remaining > 0) {
+    if (remaining > 0 && !(await clearLockAfterReset(email))) {
         return NextResponse.json({ error: `الحساب مقفول مؤقتاً بسبب محاولات دخول غلط كتير. حاول تاني بعد ${lockText(remaining)}.`, locked: true }, { status: 423 });
     }
 
@@ -60,7 +60,7 @@ export async function POST(request: Request) {
             return NextResponse.json({ error: `البريد الإلكتروني أو كلمة المرور غير صحيحة${left <= 2 ? ` (فاضل ${left} محاولة قبل قفل الحساب مؤقتاً)` : ""}` }, { status: 401 });
         }
         if (/USER_DISABLED/.test(code)) return NextResponse.json({ error: "الحساب ده موقوف. تواصل مع الإدارة" }, { status: 403 });
-        if (/TOO_MANY_ATTEMPTS/.test(code)) return NextResponse.json({ error: "محاولات كتيرة، استنى شوية وحاول تاني" }, { status: 429 });
+        if (/TOO_MANY_ATTEMPTS/.test(code)) return NextResponse.json({ error: "محاولات كتيرة. استنى دقيقتين من غير ما تحاول، وبعدها ادخل تاني." }, { status: 429 });
         return NextResponse.json({ error: "حصل خطأ أثناء تسجيل الدخول" }, { status: 500 });
     }
 

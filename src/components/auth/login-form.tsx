@@ -1,6 +1,7 @@
 "use client"
 
 import { useState } from "react"
+import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { useForm } from "react-hook-form"
@@ -215,7 +216,10 @@ export function LoginForm({ onSuccess }: { onSuccess?: () => void } = {}) {
                     name="password"
                     render={({ field }) => (
                         <FormItem>
-                            <FormLabel>كلمة المرور</FormLabel>
+                            <div className="flex items-center justify-between gap-3">
+                                <FormLabel>كلمة المرور</FormLabel>
+                                <Link href="/forgot-password" className="inline-flex min-h-11 items-center text-sm font-bold underline-offset-4 hover:underline">نسيت كلمة المرور؟</Link>
+                            </div>
                             <FormControl>
                                 <div className="relative">
                                     <Input 

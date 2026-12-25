@@ -17,7 +17,6 @@ import {
     Lock,
     ChevronDown,
     ChevronUp,
-    Shield,
     FileText,
     ClipboardList,
     HelpCircle,
@@ -294,10 +293,6 @@ export default function CourseDetailsPage() {
                                     <Clock className="ml-2 h-4 w-4" />
                                     {course.duration || "جاري التحديد"}
                                 </div>
-                                <div className="flex items-center">
-                                    <Shield className="ml-2 h-4 w-4" />
-                                    شهادة معتمدة
-                                </div>
                             </div>
                         </div>
                         <div className="relative aspect-video rounded-xl overflow-hidden shadow-2xl border">
@@ -504,10 +499,6 @@ export default function CourseDetailsPage() {
                                     <li className="flex items-center gap-2">
                                         <PlayCircle className="h-4 w-4 text-primary" />
                                         <span>وصول كامل مدى الحياة</span>
-                                    </li>
-                                    <li className="flex items-center gap-2">
-                                        <Shield className="h-4 w-4 text-primary" />
-                                        <span>شهادة إتمام عند النجاح</span>
                                     </li>
                                 </ul>
                             </CardContent>
