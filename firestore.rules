@@ -12,7 +12,7 @@ service cloud.firestore {
     }
 
     function getUserRole() {
-      return request.auth.token.role != null
+      return request.auth.token.get('role', null) != null
         ? request.auth.token.role
         : get(/databases/$(database)/documents/profiles/$(request.auth.uid)).data.role;
     }
