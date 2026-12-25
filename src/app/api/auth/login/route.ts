@@ -1,8 +1,9 @@
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 import { adminAuth } from "@/lib/firebase/admin";
 import { checkRateLimitAsync, getClientIp } from "@/lib/rate-limiter";
 import { logServerActivity } from "@/lib/server-activity-logger";
 import { clearLockAfterReset, lockRemaining, lockText, recordFailure, recordSuccess } from "@/lib/login-lockout";
+import { settleFirebaseChange } from "@/lib/password-limit";
 
 /**
  * POST /api/auth/login { email, password }
@@ -65,6 +66,7 @@ export async function POST(request: Request) {
     }
 
     await recordSuccess(email);
+    after(() => settleFirebaseChange(String(data.localId), request).catch((e) => console.error("settle password change failed:", e)));
     const token = await adminAuth.createCustomToken(String(data.localId));
     return NextResponse.json({ token });
 }

@@ -124,6 +124,8 @@ export interface ActivityLog {
     archived_at?: string;
 }
 
+const PASSWORD_ACTIONS = ["password_reset_requested", "password_reset_done", "password_reset_limit", "password_reset_failed", "team_member_password"]
+
 export default function AdminLogsPage() {
     const { can } = useAdminRole()
     const canClearLogs = can("logs.clear")
@@ -136,6 +138,7 @@ export default function AdminLogsPage() {
     const [selectedStatus, setSelectedStatus] = useState("all")
     const [selectedTimeRange, setSelectedTimeRange] = useState("all")
     const [selectedLog, setSelectedLog] = useState<ActivityLog | null>(null)
+    const [passwordLogs, setPasswordLogs] = useState<ActivityLog[]>([])
     const [currentPage, setCurrentPage] = useState(1)
     const [isClearing, setIsClearing] = useState(false)
     const [actorSearch, setActorSearch] = useState("")
@@ -156,6 +159,20 @@ export default function AdminLogsPage() {
         fetchLogs()
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [dateFrom, dateTo])
+
+    // Password changes are few and far apart, so they are fetched on their own instead of
+    // looking for them only inside the pages loaded so far.
+    useEffect(() => {
+        if (selectedCategory !== "password") return
+        let live = true
+        getDocs(query(collection(db, "activity_logs"), where("action", "in", PASSWORD_ACTIONS)))
+            .then((snap) => {
+                if (!live) return
+                setPasswordLogs(snap.docs.map((d) => ({ id: d.id, ...(d.data() as any) }) as ActivityLog).sort((a, b) => String(b.created_at).localeCompare(String(a.created_at))))
+            })
+            .catch((e) => { console.error("Error fetching password logs:", e); toast.error("حدث خطأ أثناء تحميل سجل كلمات المرور") })
+        return () => { live = false }
+    }, [selectedCategory])
 
     function buildLogsQuery(after: QueryDocumentSnapshot<DocumentData> | null) {
         const constraints: QueryConstraint[] = []
@@ -267,7 +284,11 @@ export default function AdminLogsPage() {
     const filteredLogs = useMemo(() => {
         const now = Date.now()
         const actorQ = actorSearch.toLowerCase().trim()
-        return logs.filter(log => {
+        const source = selectedCategory !== "password" ? logs : passwordLogs.filter((l) => {
+            const at = new Date(String(l.created_at)).getTime()
+            return (!dateFrom || at >= new Date(`${dateFrom}T00:00:00`).getTime()) && (!dateTo || at <= new Date(`${dateTo}T23:59:59.999`).getTime())
+        })
+        return source.filter(log => {
             // Archived (older than the retention window and archived by an admin) are hidden unless requested
             if (!showArchived && log.archived === true) return false
 
@@ -308,7 +329,7 @@ export default function AdminLogsPage() {
                     if (!isLogFinancial(log)) return false
                 } else if (selectedCategory === "auth") {
                     if (!isLogAuth(log)) return false
-                } else if (log.category !== selectedCategory) {
+                } else if (selectedCategory !== "password" && log.category !== selectedCategory) {
                     return false
                 }
             }
@@ -341,7 +362,7 @@ export default function AdminLogsPage() {
 
             return true
         })
-    }, [logs, searchTerm, actorSearch, staffOnly, showArchived, selectedRole, selectedCategory, selectedStatus, selectedTimeRange])
+    }, [logs, passwordLogs, dateFrom, dateTo, searchTerm, actorSearch, staffOnly, showArchived, selectedRole, selectedCategory, selectedStatus, selectedTimeRange])
 
     // Statistics - computed dynamically from filteredLogs so KPI cards are 100% accurate to the active view!
     const stats = useMemo(() => {
@@ -1047,6 +1068,7 @@ export default function AdminLogsPage() {
                                     <SelectItem value="course">كورسات</SelectItem>
                                     <SelectItem value="client">نشاط مستخدمين وتفاعل</SelectItem>
                                     <SelectItem value="ai_support">دعم ذكي AI ومحادثات</SelectItem>
+                                    <SelectItem value="password">تغيير كلمات المرور</SelectItem>
                                     <SelectItem value="security">أمان ورقابة (محاولات مرفوضة / أرشفة)</SelectItem>
                                     <SelectItem value="system">النظام</SelectItem>
                                 </SelectContent>

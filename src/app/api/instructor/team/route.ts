@@ -179,7 +179,10 @@ async function password(user: TeacherUser, m: TeamMember, body: any, request: Re
     }
     await adminAuth.revokeRefreshTokens(m.uid); // signed out everywhere at once
     await recordSuccess(m.email); // clears a lock caused by wrong passwords
-    await logTeacher(user, { dept: "team", action: "member_password", title: "باسورد جديد لعضو", description: `غيّر باسورد ${m.name}`, target_id: m.uid, target_name: m.name }, request);
+    await Promise.all([
+        logTeacher(user, { dept: "team", action: "member_password", title: "باسورد جديد لعضو", description: `غيّر باسورد ${m.name}`, target_id: m.uid, target_name: m.name }, request),
+        logPlatform(user, request, "team_member_password", "كلمة مرور جديدة لعضو في تيم مدرس", m),
+    ]);
     return NextResponse.json({ ok: true });
 }
 

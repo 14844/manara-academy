@@ -17,7 +17,7 @@ export function getLabsNext(): string | null {
 }
 
 const PUBLIC_PATHS = [
-    "/", "/login", "/signup", "/forgot-password", "/about", "/faq", "/terms", "/privacy", "/refund", "/students",
+    "/", "/login", "/signup", "/forgot-password", "/reset-password", "/about", "/faq", "/terms", "/privacy", "/refund", "/students",
 ]
 
 /** Pages a signed-out visitor may open. Everything else needs an account. */
@@ -45,8 +45,8 @@ export function StatusGuard({ children }: { children: React.ReactNode }) {
     useEffect(() => {
         const path = pathname || ""
 
-        // Completely bypass any auth loading or checks for parent report links
-        if (path.startsWith('/report')) {
+        // Parent report links and the password pages work for anyone, signed in or not
+        if (path.startsWith('/report') || path === '/forgot-password' || path === '/reset-password') {
             setIsLoading(false)
             return
         }
