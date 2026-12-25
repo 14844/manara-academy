@@ -1,5 +1,5 @@
 import { initializeApp, getApps, getApp } from "firebase/app";
-import { getAuth } from "firebase/auth";
+import { getAuth, initializeAuth, indexedDBLocalPersistence, browserLocalPersistence, browserSessionPersistence, type Auth } from "firebase/auth";
 import { getFirestore } from "firebase/firestore";
 
 const firebaseConfig = {
@@ -14,7 +14,17 @@ const firebaseConfig = {
 
 // Initialize Firebase
 const app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
-const auth = getAuth(app);
+// Same storage order as getAuth(), so signed-in users stay signed in. The popup/redirect helper is left out:
+// we only use email + password, and on phones it loads a hidden Google frame (blocked by our CSP) before auth is ready.
+function createAuth(): Auth {
+    if (typeof window === "undefined") return getAuth(app);
+    try {
+        return initializeAuth(app, { persistence: [indexedDBLocalPersistence, browserLocalPersistence, browserSessionPersistence] });
+    } catch {
+        return getAuth(app); // already initialised (hot reload)
+    }
+}
+const auth = createAuth();
 const db = getFirestore(app);
 
 export { app, auth, db };

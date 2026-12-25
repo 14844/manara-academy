@@ -2,9 +2,7 @@
 
 import { useState, useEffect } from "react"
 import { useRouter } from "next/navigation"
-import { auth, db } from "@/lib/firebase/config"
-import { collection, query, where, getDocs, doc, getDoc, deleteDoc } from "firebase/firestore"
-import { onAuthStateChanged } from "firebase/auth"
+import { teacherData } from "@/components/instructor/teacher-context"
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -14,7 +12,6 @@ import {
     Phone,
     GraduationCap,
     Search,
-    Loader2,
     TrendingUp,
     ExternalLink,
     CheckCircle2,
@@ -23,28 +20,18 @@ import {
 } from "lucide-react"
 import { toast } from "sonner"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog"
+import { TablePageSkeleton } from "@/components/skeletons"
+import { averageProgress } from "@/lib/course-progress"
 
 export default function InstructorStudentsPage() {
     const router = useRouter()
     const [isLoading, setIsLoading] = useState(true)
-    const [user, setUser] = useState<any>(null)
     const [students, setStudents] = useState<any[]>([])
     const [filteredStudents, setFilteredStudents] = useState<any[]>([])
     const [searchTerm, setSearchTerm] = useState("")
-    const [selectedStudent, setSelectedStudent] = useState<any>(null)
-    const [isDetailOpen, setIsDetailOpen] = useState(false)
-    const [instructorCourseIds, setInstructorCourseIds] = useState<string[]>([])
 
     useEffect(() => {
-        const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
-            if (currentUser) {
-                setUser(currentUser)
-                fetchStudentsData(currentUser.uid)
-            } else {
-                router.push("/login")
-            }
-        })
-        return () => unsubscribe()
+        fetchStudentsData()
     }, [])
 
     useEffect(() => {
@@ -56,108 +43,75 @@ export default function InstructorStudentsPage() {
         setFilteredStudents(filtered)
     }, [searchTerm, students])
 
-    async function fetchStudentsData(instructorId: string) {
+    async function fetchStudentsData() {
         setIsLoading(true)
         try {
             // 1. Get all courses by this instructor
-            const coursesQ = query(collection(db, "courses"), where("instructor_id", "==", instructorId))
-            const coursesSnap = await getDocs(coursesQ)
-            const instructorCourseIds = coursesSnap.docs.map(doc => doc.id)
-            setInstructorCourseIds(instructorCourseIds)
-            const coursesMap = new Map(coursesSnap.docs.map(doc => [doc.id, doc.data()]))
+            const [courses, allEnrollments, allSubmissions] = await Promise.all([teacherData("courses"), teacherData("enrollments"), teacherData("submissions")])
+            const myCourseIds = courses.map((c) => c.id)
+            const coursesMap = new Map<string, any>(courses.map((c) => [c.id, c]))
 
-            if (instructorCourseIds.length === 0) {
+            if (myCourseIds.length === 0) {
                 setStudents([])
                 setIsLoading(false)
                 return
             }
 
-            // 2. Get all enrollments for these courses
-            // Note: Firebase 'in' operator supports up to 10 elements. 
-            // If there are more than 10 courses, we'd need to batch. 
-            // For now, let's assume < 10 or fetch all and filter client-side if needed.
-            const enrollmentsQ = query(collection(db, "enrollments"), where("course_id", "in", instructorCourseIds))
-            const enrollmentsSnap = await getDocs(enrollmentsQ)
-            const allEnrollments = enrollmentsSnap.docs.map(doc => doc.data())
-
-            // 3. Group by student
+            // 2. Group by student
             const studentGroups: any = {}
 
             for (const enr of allEnrollments) {
                 if (!studentGroups[enr.student_id]) {
                     studentGroups[enr.student_id] = {
                         id: enr.student_id,
-                        name: enr.student_name,
+                        name: enr.student_name || "طالب",
                         enrollments: []
                     }
                 }
                 studentGroups[enr.student_id].enrollments.push({
                     ...enr,
-                    courseTitle: coursesMap.get(enr.course_id)?.title || "كورس غير معروف"
+                    courseTitle: coursesMap.get(enr.course_id)?.title || enr.course_title || "كورس غير معروف"
                 })
             }
 
-            // 4. Fetch profiles & entries
-            const studentIds = Object.keys(studentGroups)
-            const studentData = await Promise.all(studentIds.map(async (sid) => {
-                const profileDoc = await getDoc(doc(db, "profiles", sid))
-                const pData = profileDoc.exists() ? profileDoc.data() : {}
+            // 4. Fetch profiles via API route (reads from profiles_private securely)
+            let instructorApiStudents: Record<string, any> = {}
+            try {
+                const apiRes = await fetch("/api/instructor/students")
+                if (apiRes.ok) {
+                    const apiData = await apiRes.json()
+                    instructorApiStudents = apiData.students || {}
+                } else {
+                    const errData = await apiRes.json().catch(() => ({}))
+                    console.warn("Students API returned error:", errData.error || apiRes.status)
+                }
+            } catch (e) {
+                console.warn("Students API unreachable:", e)
+            }
 
-                // Fetch submissions
-                const subsQ = query(collection(db, "submissions"), where("student_id", "==", sid))
-                const subsSnap = await getDocs(subsQ)
-                const submissions = subsSnap.docs.map(doc => doc.data())
+            const studentIds = Object.keys(studentGroups)
+            const studentData = studentIds.map((sid) => {
+                const pData = instructorApiStudents[sid] || {}
+                const submissions = allSubmissions.filter((s) => s.student_id === sid)
 
                 return {
                     ...studentGroups[sid],
+                    avgProgress: averageProgress(studentGroups[sid].enrollments, (id) => coursesMap.get(id)),
                     email: pData.email || studentGroups[sid].enrollments[0]?.student_email || "غير متوفر",
                     phone: pData.phone || studentGroups[sid].enrollments[0]?.student_phone || "غير متوفر",
-                    parentPhone: pData.parent_phone || "غير متوفر",
-                    avatar: pData.avatar_url || null,
+                    parentPhone: pData.parent_phone || pData.parentPhone || "غير متوفر",
+                    avatar: pData.avatar_url || pData.avatar || null,
                     status: pData.status || "active",
-                    submissions: submissions.filter(s => instructorCourseIds.includes(s.course_id))
+                    submissions: submissions.filter(s => myCourseIds.includes(s.course_id))
                 }
-            }))
+            })
 
             setStudents(studentData)
-        } catch (error) {
+        } catch (error: any) {
             console.error("Error fetching instructor students:", error)
-            toast.error("فشل تحميل بيانات الطلاب")
+            toast.error(`فشل تحميل بيانات الطلاب: ${error.message || "خطأ في الاتصال بالخادم"}`)
         } finally {
             setIsLoading(false)
-        }
-    }
-
-    const handleKick = async (studentId: string) => {
-        if (!window.confirm("هل أنت متأكد من استبعاد الطالب من جميع كورساتك؟")) return
-
-        try {
-            // Find all enrollments for this student
-            const enrollmentsQ = query(collection(db, "enrollments"), where("student_id", "==", studentId))
-            const enrollmentsSnap = await getDocs(enrollmentsQ)
-
-            const batch = []
-            for (const enrollmentDoc of enrollmentsSnap.docs) {
-                const eData = enrollmentDoc.data()
-                // Check if this course belongs to the current instructor
-                const isInstructorCourse = instructorCourseIds.includes(eData.course_id)
-                if (isInstructorCourse) {
-                    batch.push(deleteDoc(doc(db, "enrollments", enrollmentDoc.id)))
-                }
-            }
-
-            if (batch.length > 0) {
-                await Promise.all(batch)
-                toast.success("تم استبعاد الطالب من كورساتك بنجاح")
-            } else {
-                toast.error("لم يتم العثور على اشتراكات لهذا الطالب في كورساتك")
-            }
-
-            setIsDetailOpen(false)
-            if (user?.uid) fetchStudentsData(user.uid) // Refresh list
-        } catch (error) {
-            console.error("Kick error:", error)
-            toast.error("حدث خطأ أثناء استبعاد الطالب")
         }
     }
 
@@ -166,11 +120,7 @@ export default function InstructorStudentsPage() {
     }
 
     if (isLoading) {
-        return (
-            <div className="flex h-[60vh] items-center justify-center">
-                <Loader2 className="h-8 w-8 animate-spin text-primary" />
-            </div>
-        )
+        return <TablePageSkeleton rowCount={8} />
     }
 
     return (
@@ -246,12 +196,12 @@ export default function InstructorStudentsPage() {
                                     <div className="space-y-1.5">
                                         <div className="flex justify-between text-[10px] font-bold">
                                             <span>متوسط التقدم</span>
-                                            <span>{Math.round(student.enrollments.reduce((acc: number, curr: any) => acc + (curr.progress || 0), 0) / student.enrollments.length)}%</span>
+                                            <span>{student.avgProgress}%</span>
                                         </div>
                                         <div className="h-1.5 w-full bg-muted rounded-full overflow-hidden">
                                             <div
                                                 className="h-full bg-primary"
-                                                style={{ width: `${Math.round(student.enrollments.reduce((acc: number, curr: any) => acc + (curr.progress || 0), 0) / student.enrollments.length)}%` }}
+                                                style={{ width: `${student.avgProgress}%` }}
                                             />
                                         </div>
                                     </div>

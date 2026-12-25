@@ -2,8 +2,7 @@
 
 import { useState, useEffect } from "react"
 import { useParams, useRouter } from "next/navigation"
-import { auth, db } from "@/lib/firebase/config"
-import { doc, getDoc, updateDoc } from "firebase/firestore"
+import { auth } from "@/lib/firebase/config"
 import { onAuthStateChanged } from "firebase/auth"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
@@ -13,6 +12,8 @@ import { Textarea } from "@/components/ui/textarea"
 import {
     Plus,
     Trash2,
+    ChevronUp,
+    ChevronDown,
     Video,
     FileText,
     LayoutDashboard,
@@ -36,6 +37,7 @@ import {
 } from "@/components/ui/select"
 import { FileUploader } from "@/components/file-uploader"
 import { QuestionBuilder } from "@/components/courses/question-builder"
+import { VideoQuestionsEditor } from "@/components/courses/video-questions-editor"
 import {
     Dialog,
     DialogContent,
@@ -44,6 +46,7 @@ import {
     DialogTrigger,
     DialogFooter
 } from "@/components/ui/dialog"
+import { SettingsSkeleton } from "@/components/skeletons"
 
 export default function ManageCoursePage() {
     const { id } = useParams()
@@ -66,15 +69,20 @@ export default function ManageCoursePage() {
 
     async function fetchCourse() {
         try {
-            const docSnap = await getDoc(doc(db, "courses", id as string))
-            if (docSnap.exists()) {
-                const data = docSnap.data()
-                setCourse(data)
-                setModules(data.modules || [])
-            } else {
-                toast.error("الكورس غير موجود")
-                router.push("/instructor")
+            // First attempt to load via secure server endpoint with private media and answers
+            const res = await fetch(`/api/courses/save-media?courseId=${id}`)
+            if (res.ok) {
+                const data = await res.json()
+                if (data.course) {
+                    setCourse(data.course)
+                    setModules(data.course.modules || [])
+                    return
+                }
             }
+
+            const failed = await res.json().catch(() => ({}))
+            toast.error(failed.error || "الكورس ما حمّلش، جرّب تاني")
+            router.push("/instructor/courses")
         } catch (error) {
             console.error("Error fetching course:", error)
         } finally {
@@ -86,15 +94,31 @@ export default function ManageCoursePage() {
         setIsSaving(true)
         try {
             console.log("Saving course data, thumbnail_url:", course?.thumbnail_url)
-            await updateDoc(doc(db, "courses", id as string), {
-                ...course,
-                modules: modules,
-                updated_at: new Date().toISOString()
+            const idToken = await auth.currentUser?.getIdToken()
+
+            // Pass course details along with modules to the secure server endpoint
+            const { modules: _m, video_path: _vp, id: _cid, ...cleanCourseDetails } = course || {}
+
+            const mediaRes = await fetch("/api/courses/save-media", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    courseId: id,
+                    modules,
+                    courseDetails: cleanCourseDetails,
+                    idToken,
+                }),
             })
+
+            const resData = await mediaRes.json().catch(() => ({}))
+            if (!mediaRes.ok) {
+                throw new Error(resData.error || "فشل حفظ بيانات ومحتوى الكورس")
+            }
+
             toast.success("تم حفظ التعديلات بنجاح")
-        } catch (error) {
+        } catch (error: any) {
             console.error("Save error:", error)
-            toast.error("حدث خطأ أثناء الحفظ")
+            toast.error(error.message || "حدث خطأ أثناء الحفظ")
         } finally {
             setIsSaving(false)
         }
@@ -127,18 +151,48 @@ export default function ManageCoursePage() {
         setModules(newModules)
     }
 
+    // order = what students see and the order lessons unlock in
+    const moveModule = (mIdx: number, dir: -1 | 1) => {
+        const to = mIdx + dir
+        if (to < 0 || to >= modules.length) return
+        const next = [...modules]
+        ;[next[mIdx], next[to]] = [next[to], next[mIdx]]
+        setModules(next)
+    }
+    const moveItem = (mIdx: number, iIdx: number, dir: -1 | 1) => {
+        const next = [...modules]
+        const lessons = [...(next[mIdx].lessons || [])]
+        const to = iIdx + dir
+        if (to >= 0 && to < lessons.length) {
+            ;[lessons[iIdx], lessons[to]] = [lessons[to], lessons[iIdx]]
+            next[mIdx] = { ...next[mIdx], lessons }
+        } else {
+            // past the edge of the unit → move it to the end / start of the neighbouring unit
+            const target = mIdx + dir
+            if (target < 0 || target >= next.length) return
+            const [item] = lessons.splice(iIdx, 1)
+            const tl = [...(next[target].lessons || [])]
+            if (dir === 1) tl.unshift(item)
+            else tl.push(item)
+            next[mIdx] = { ...next[mIdx], lessons }
+            next[target] = { ...next[target], lessons: tl }
+            toast.info(`اتنقل لـ "${next[target].title}"`)
+        }
+        setModules(next)
+    }
+    const confirmDelete = (what: string) =>
+        confirm(`متأكد إنك عايز تمسح ${what}؟\n\nالمسح بيتنفذ لما تدوس (حفظ التعديلات). لو غيّرت رأيك قبل الحفظ اضغط (إلغاء التعديلات).`)
+
     const removeItem = (mIdx: number, itemIdx: number) => {
+        const it = modules[mIdx]?.lessons?.[itemIdx]
+        if (!confirmDelete(`"${it?.title || "الدرس ده"}"`)) return
         const newModules = [...modules]
         newModules[mIdx].lessons = newModules[mIdx].lessons.filter((_: any, i: number) => i !== itemIdx)
         setModules(newModules)
     }
 
     if (isLoading) {
-        return (
-            <div className="flex min-h-screen items-center justify-center">
-                <Loader2 className="h-8 w-8 animate-spin text-primary" />
-            </div>
-        )
+        return <SettingsSkeleton />
     }
 
     return (
@@ -205,11 +259,21 @@ export default function ManageCoursePage() {
                                             className="font-bold border-none bg-transparent focus-visible:ring-0 text-lg"
                                         />
                                     </div>
-                                    <Button variant="ghost" size="icon" className="text-destructive" onClick={() => {
-                                        setModules(modules.filter((_, i) => i !== mIdx))
-                                    }}>
-                                        <Trash2 className="h-4 w-4" />
-                                    </Button>
+                                    <div className="flex items-center gap-0.5 shrink-0">
+                                        <Button variant="ghost" size="icon" className="h-8 w-8" disabled={mIdx === 0} onClick={() => moveModule(mIdx, -1)} title="طلّع الوحدة لفوق">
+                                            <ChevronUp className="h-4 w-4" />
+                                        </Button>
+                                        <Button variant="ghost" size="icon" className="h-8 w-8" disabled={mIdx === modules.length - 1} onClick={() => moveModule(mIdx, 1)} title="نزّل الوحدة لتحت">
+                                            <ChevronDown className="h-4 w-4" />
+                                        </Button>
+                                        <Button variant="ghost" size="icon" className="text-destructive" title="احذف الوحدة" onClick={() => {
+                                            const n = module.lessons?.length || 0
+                                            if (!confirmDelete(`وحدة "${module.title}"${n ? ` وكل اللي فيها (${n} درس)` : ""}`)) return
+                                            setModules(modules.filter((_, i) => i !== mIdx))
+                                        }}>
+                                            <Trash2 className="h-4 w-4" />
+                                        </Button>
+                                    </div>
                                 </CardHeader>
                                 <CardContent className="p-6 space-y-4">
                                     {module.lessons.map((item: any, iIdx: number) => (
@@ -239,89 +303,138 @@ export default function ManageCoursePage() {
                                                                 item.type === 'assignment' ? "واجب" : "اختبار"}
                                                     </Badge>
                                                 </div>
-                                                <Button variant="ghost" size="icon" className="text-destructive shrink-0" onClick={() => removeItem(mIdx, iIdx)}>
+                                                <Button variant="ghost" size="icon" className="h-8 w-8 shrink-0" disabled={mIdx === 0 && iIdx === 0} onClick={() => moveItem(mIdx, iIdx, -1)} title="لفوق">
+                                                    <ChevronUp className="h-4 w-4" />
+                                                </Button>
+                                                <Button variant="ghost" size="icon" className="h-8 w-8 shrink-0" disabled={mIdx === modules.length - 1 && iIdx === module.lessons.length - 1} onClick={() => moveItem(mIdx, iIdx, 1)} title="لتحت">
+                                                    <ChevronDown className="h-4 w-4" />
+                                                </Button>
+                                                <Button variant="ghost" size="icon" className="text-destructive shrink-0" title="احذف الدرس" onClick={() => removeItem(mIdx, iIdx)}>
                                                     <Trash2 className="h-4 w-4" />
                                                 </Button>
                                             </div>
 
                                             <div className="mr-12 space-y-4">
                                                 {(item.type === 'video' || !item.type) && (
-                                                    <div className="space-y-2">
-                                                        <Label className="text-[10px] font-bold">مسار الفيديو / الرابط (Youtube, Direct, etc...)</Label>
-                                                        <div className="flex gap-2">
-                                                            <Input
-                                                                value={item.video_path || ""}
+                                                    <div className="space-y-3">
+                                                        <div className="space-y-2">
+                                                            <Label className="text-[10px] font-bold">مسار الفيديو / الرابط (Youtube, Direct, etc...)</Label>
+                                                            <div className="flex gap-2">
+                                                                <Input
+                                                                    value={item.video_path || ""}
+                                                                    onChange={(e) => {
+                                                                        const newModules = [...modules]
+                                                                        newModules[mIdx].lessons[iIdx].video_path = e.target.value
+                                                                        setModules(newModules)
+                                                                    }}
+                                                                    placeholder="رابط الفيديو الخارجي أو المرفوع"
+                                                                    className="text-xs font-mono bg-muted/30 flex-1"
+                                                                />
+                                                                <Dialog>
+                                                                    <DialogTrigger asChild>
+                                                                        <Button size="sm" className="gap-2 h-9 text-[10px]">
+                                                                            <Upload className="h-3 w-3" />
+                                                                            رفع فيديو
+                                                                        </Button>
+                                                                    </DialogTrigger>
+                                                                    <DialogContent>
+                                                                        <DialogHeader>
+                                                                            <DialogTitle>رفع فيديو للدرس</DialogTitle>
+                                                                        </DialogHeader>
+                                                                        <FileUploader
+                                                                            label="اختر ملف الفيديو (MP4)"
+                                                                            folder="videos"
+                                                                            accept="video/*"
+                                                                            courseId={id as string}
+                                                                            onUploadComplete={(url) => {
+                                                                                const newModules = [...modules]
+                                                                                newModules[mIdx].lessons[iIdx].video_path = url
+                                                                                setModules(newModules)
+                                                                                toast.info("تم رفع الفيديو وتحديث الدرس! لا تنسَ الضغط على 'حفظ التعديلات' بالأعلى لحفظ الكورس.")
+                                                                            }}
+                                                                        />
+                                                                    </DialogContent>
+                                                                </Dialog>
+                                                            </div>
+                                                        </div>
+                                                        <div className="space-y-1">
+                                                            <Label className="text-[10px] font-bold text-muted-foreground">وصف الدرس / ملاحظات ونقاط هامة للطلاب</Label>
+                                                            <Textarea
+                                                                value={item.description || ""}
                                                                 onChange={(e) => {
                                                                     const newModules = [...modules]
-                                                                    newModules[mIdx].lessons[iIdx].video_path = e.target.value
+                                                                    newModules[mIdx].lessons[iIdx].description = e.target.value
                                                                     setModules(newModules)
                                                                 }}
-                                                                placeholder="رابط الفيديو الخارجي أو المرفوع"
-                                                                className="text-xs font-mono bg-muted/30 flex-1"
+                                                                placeholder="اكتب نبذة أو ملاحظات وروابط توضيحية تظهر للطلاب أسفل الفيديو..."
+                                                                className="text-xs min-h-[65px] bg-muted/20 resize-y"
                                                             />
-                                                            <Dialog>
-                                                                <DialogTrigger asChild>
-                                                                    <Button size="sm" className="gap-2 h-9 text-[10px]">
-                                                                        <Upload className="h-3 w-3" />
-                                                                        رفع فيديو
-                                                                    </Button>
-                                                                </DialogTrigger>
-                                                                <DialogContent>
-                                                                    <DialogHeader>
-                                                                        <DialogTitle>رفع فيديو للدرس</DialogTitle>
-                                                                    </DialogHeader>
-                                                                    <FileUploader
-                                                                        label="اختر ملف الفيديو (MP4)"
-                                                                        folder="videos"
-                                                                        accept="video/*"
-                                                                        onUploadComplete={(url) => {
-                                                                            const newModules = [...modules]
-                                                                            newModules[mIdx].lessons[iIdx].video_path = url
-                                                                            setModules(newModules)
-                                                                        }}
-                                                                    />
-                                                                </DialogContent>
-                                                            </Dialog>
                                                         </div>
+                                                        <VideoQuestionsEditor
+                                                            value={item.video_questions}
+                                                            videoUrl={item.video_path}
+                                                            onChange={(v) => {
+                                                                const newModules = [...modules]
+                                                                newModules[mIdx].lessons[iIdx].video_questions = v
+                                                                setModules(newModules)
+                                                            }}
+                                                        />
                                                     </div>
                                                 )}
                                                 {item.type === 'file' && (
-                                                    <div className="space-y-2">
-                                                        <Label className="text-[10px] font-bold">رابط الملف / التحميل</Label>
-                                                        <div className="flex gap-2">
-                                                            <Input
-                                                                value={item.url || ""}
+                                                    <div className="space-y-3">
+                                                        <div className="space-y-2">
+                                                            <Label className="text-[10px] font-bold">رابط الملف / التحميل</Label>
+                                                            <div className="flex gap-2">
+                                                                <Input
+                                                                    value={item.url || ""}
+                                                                    onChange={(e) => {
+                                                                        const newModules = [...modules]
+                                                                        newModules[mIdx].lessons[iIdx].url = e.target.value
+                                                                        setModules(newModules)
+                                                                    }}
+                                                                    placeholder="رابط الملف الخارجي أو المرفوع"
+                                                                    className="text-xs font-mono bg-muted/30 flex-1"
+                                                                />
+                                                                <Dialog>
+                                                                    <DialogTrigger asChild>
+                                                                        <Button size="sm" className="gap-2 h-9 text-[10px]">
+                                                                            <Upload className="h-3 w-3" />
+                                                                            رفع ملف
+                                                                        </Button>
+                                                                    </DialogTrigger>
+                                                                    <DialogContent>
+                                                                        <DialogHeader>
+                                                                            <DialogTitle>رفع ملف تعليمي</DialogTitle>
+                                                                        </DialogHeader>
+                                                                        <FileUploader
+                                                                            label="اختر الملف (PDF أو Word أو صورة)"
+                                                                            folder="files"
+                                                                            accept=".pdf,.doc,.docx,.png,.jpg,.jpeg,.webp"
+                                                                            courseId={id as string}
+                                                                            onUploadComplete={(url) => {
+                                                                                const newModules = [...modules]
+                                                                                newModules[mIdx].lessons[iIdx].url = url
+                                                                                setModules(newModules)
+                                                                                toast.info("تم رفع الملف وتحديث الدرس! لا تنسَ الضغط على 'حفظ التعديلات' بالأعلى لحفظ الكورس.")
+                                                                            }}
+                                                                        />
+                                                                    </DialogContent>
+                                                                </Dialog>
+                                                            </div>
+                                                        </div>
+                                                        <div className="space-y-1">
+                                                            <Label className="text-[10px] font-bold text-muted-foreground">وصف أو إرشادات الملف التعليمي</Label>
+                                                            <Textarea
+                                                                value={item.description || ""}
                                                                 onChange={(e) => {
                                                                     const newModules = [...modules]
-                                                                    newModules[mIdx].lessons[iIdx].url = e.target.value
+                                                                    newModules[mIdx].lessons[iIdx].description = e.target.value
                                                                     setModules(newModules)
                                                                 }}
-                                                                placeholder="رابط الملف الخارجي أو المرفوع"
-                                                                className="text-xs font-mono bg-muted/30 flex-1"
+                                                                placeholder="اكتب إرشادات للطلاب حول كيفية الاستفادة من هذا الملف وملاحظات هامة..."
+                                                                className="text-xs min-h-[60px] bg-muted/20 resize-y"
                                                             />
-                                                            <Dialog>
-                                                                <DialogTrigger asChild>
-                                                                    <Button size="sm" className="gap-2 h-9 text-[10px]">
-                                                                        <Upload className="h-3 w-3" />
-                                                                        رفع ملف
-                                                                    </Button>
-                                                                </DialogTrigger>
-                                                                <DialogContent>
-                                                                    <DialogHeader>
-                                                                        <DialogTitle>رفع ملف تعليمي</DialogTitle>
-                                                                    </DialogHeader>
-                                                                    <FileUploader
-                                                                        label="اختر الملف (PDF, Zip, etc...)"
-                                                                        folder="files"
-                                                                        accept=".pdf,.doc,.docx,.zip,.rar"
-                                                                        onUploadComplete={(url) => {
-                                                                            const newModules = [...modules]
-                                                                            newModules[mIdx].lessons[iIdx].url = url
-                                                                            setModules(newModules)
-                                                                        }}
-                                                                    />
-                                                                </DialogContent>
-                                                            </Dialog>
                                                         </div>
                                                     </div>
                                                 )}
@@ -351,11 +464,11 @@ export default function ManageCoursePage() {
                                                                         إدارة أسئلة الواجب
                                                                     </Button>
                                                                 </DialogTrigger>
-                                                                <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
+                                                                <DialogContent dir="rtl" className="sm:max-w-4xl w-[calc(100%-1.5rem)] max-h-[92vh] overflow-y-auto overflow-x-hidden p-5 md:p-7 font-arabic">
                                                                     <DialogHeader>
                                                                         <DialogTitle>منشئ الواجب - {item.title}</DialogTitle>
                                                                     </DialogHeader>
-                                                                    <QuestionBuilder
+                                                                    <QuestionBuilder kind="assignment"
                                                                         questions={item.questions || []}
                                                                         onChange={(qs) => {
                                                                             const newModules = [...modules]
@@ -405,11 +518,11 @@ export default function ManageCoursePage() {
                                                                     إدارة أسئلة الاختبار
                                                                 </Button>
                                                             </DialogTrigger>
-                                                            <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
+                                                            <DialogContent dir="rtl" className="sm:max-w-4xl w-[calc(100%-1.5rem)] max-h-[92vh] overflow-y-auto overflow-x-hidden p-5 md:p-7 font-arabic">
                                                                 <DialogHeader>
                                                                     <DialogTitle>منشئ الاختبار - {item.title}</DialogTitle>
                                                                 </DialogHeader>
-                                                                <QuestionBuilder
+                                                                <QuestionBuilder kind="exam"
                                                                     questions={item.questions || []}
                                                                     onChange={(qs) => {
                                                                         const newModules = [...modules]
@@ -473,6 +586,7 @@ export default function ManageCoursePage() {
                                         label="رفع غلاف الكورس"
                                         folder="thumbnails"
                                         accept="image/*"
+                                        courseId={id as string}
                                         onUploadComplete={(url) => {
                                             console.log("New thumbnail URL received:", url)
                                             setCourse({ ...course, thumbnail_url: url })

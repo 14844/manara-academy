@@ -1,9 +1,9 @@
 "use client"
 
 import { useState, useEffect } from "react"
-import { auth, db } from "@/lib/firebase/config"
-import { collection, query, where, getDocs, deleteDoc, doc } from "firebase/firestore"
-import { onAuthStateChanged } from "firebase/auth"
+import { db } from "@/lib/firebase/config"
+import { deleteDoc, doc } from "firebase/firestore"
+import { teacherData, useTeacher } from "@/components/instructor/teacher-context"
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
@@ -18,8 +18,8 @@ import {
     Trash2,
     Eye,
     Settings,
-    Loader2
 } from "lucide-react"
+import { CoursesGridSkeleton } from "@/components/skeletons"
 import {
     DropdownMenu,
     DropdownMenuContent,
@@ -34,29 +34,24 @@ export default function InstructorCoursesPage() {
     const [courses, setCourses] = useState<any[]>([])
     const [isLoading, setIsLoading] = useState(true)
     const [searchTerm, setSearchTerm] = useState("")
+    const { isOwner } = useTeacher()
 
     useEffect(() => {
-        const unsubscribe = onAuthStateChanged(auth, async (user) => {
-            if (user) {
-                fetchCourses(user.uid)
-            }
-        })
-        return () => unsubscribe()
+        fetchCourses()
     }, [])
 
-    async function fetchCourses(instructorId: string) {
+    async function fetchCourses() {
         setIsLoading(true)
         try {
-            const q = query(
-                collection(db, "courses"),
-                where("instructor_id", "==", instructorId)
-            )
-            const querySnapshot = await getDocs(q)
-            const coursesData = querySnapshot.docs.map(doc => ({
-                id: doc.id,
-                ...doc.data()
+            const [coursesData, enrollments] = await Promise.all([teacherData("courses"), teacherData("enrollments")])
+
+            // Map student counts to courses
+            const updatedCourses = coursesData.map(course => ({
+                ...course,
+                real_students_count: enrollments.filter(e => e.course_id === course.id).length
             }))
-            setCourses(coursesData.sort((a: any, b: any) =>
+
+            setCourses(updatedCourses.sort((a: any, b: any) =>
                 new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
             ))
         } catch (error) {
@@ -86,11 +81,7 @@ export default function InstructorCoursesPage() {
     )
 
     if (isLoading) {
-        return (
-            <div className="flex min-h-[400px] items-center justify-center">
-                <Loader2 className="h-8 w-8 animate-spin text-primary" />
-            </div>
-        )
+        return <CoursesGridSkeleton count={6} />
     }
 
     return (
@@ -174,13 +165,13 @@ export default function InstructorCoursesPage() {
                                                     معاينة الصفحة
                                                 </Link>
                                             </DropdownMenuItem>
-                                            <DropdownMenuItem
+                                            {isOwner && <DropdownMenuItem
                                                 className="cursor-pointer gap-2 p-3 rounded-lg text-destructive focus:text-destructive focus:bg-destructive/10"
                                                 onClick={() => handleDeleteCourse(course.id)}
                                             >
                                                 <Trash2 className="h-4 w-4" />
                                                 حذف الكورس
-                                            </DropdownMenuItem>
+                                            </DropdownMenuItem>}
                                         </DropdownMenuContent>
                                     </DropdownMenu>
                                 </div>
@@ -192,7 +183,7 @@ export default function InstructorCoursesPage() {
                                 <div className="flex items-center justify-between text-xs font-bold text-muted-foreground border-t pt-4">
                                     <div className="flex items-center gap-1">
                                         <Users className="h-3 w-3" />
-                                        <span>32 طالب</span>
+                                        <span>{course.real_students_count || 0} طالب</span>
                                     </div>
                                     <div className="flex items-center gap-1">
                                         <TrendingUp className="h-3 w-3" />

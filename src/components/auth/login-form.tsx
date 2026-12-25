@@ -1,12 +1,13 @@
 "use client"
 
 import { useState } from "react"
+import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { useForm } from "react-hook-form"
 import * as z from "zod"
 import { auth, db } from "@/lib/firebase/config"
-import { signInWithEmailAndPassword } from "firebase/auth"
+import { signInWithCustomToken } from "firebase/auth"
 import { doc, getDoc } from "firebase/firestore"
 import { Button } from "@/components/ui/button"
 import {
@@ -19,16 +20,35 @@ import {
 } from "@/components/ui/form"
 import { Input } from "@/components/ui/input"
 import { toast } from "sonner"
-import { Loader2 } from "lucide-react"
+import { logActivity } from "@/lib/activity-logger"
+import { Loader2, Eye, EyeOff } from "lucide-react"
+import { getHomeRouteForRole, getRoleLabel } from "@/lib/permissions"
 
 const loginSchema = z.object({
     email: z.string().email({ message: "البريد الإلكتروني غير صحيح" }),
     password: z.string().min(6, { message: "كلمة المرور يجب أن تكون ٦ أحرف على الأقل" }),
 })
 
-export function LoginForm() {
+import { useSearchParams } from "next/navigation"
+import { useEffect } from "react"
+import { getLabsNext } from "@/components/auth/status-guard"
+
+/** onSuccess: when given (e.g. the lab guest gate), stay on the current page instead of navigating. */
+export function LoginForm({ onSuccess }: { onSuccess?: () => void } = {}) {
     const router = useRouter()
+    const searchParams = useSearchParams()
     const [isLoading, setIsLoading] = useState(false)
+    const [showPassword, setShowPassword] = useState(false)
+
+    useEffect(() => {
+        const error = searchParams.get('error')
+        if (error === 'session_conflict') {
+            toast.error("تنبيه: تم تسجيل الدخول من جهاز آخر. تم تسجيل خروجك من الجلسة السابقة لضمان أمان حسابك.")
+        }
+        if (getLabsNext()) {
+            toast.info("المعامل للأعضاء بس — سجّل دخول أو اعمل حساب مجاني علشان تدخل")
+        }
+    }, [searchParams])
 
     const form = useForm<z.infer<typeof loginSchema>>({
         resolver: zodResolver(loginSchema),
@@ -42,26 +62,53 @@ export function LoginForm() {
         setIsLoading(true)
         const email = values.email.trim().toLowerCase()
         try {
-            const userCredential = await signInWithEmailAndPassword(
-                auth,
-                email,
-                values.password
-            )
+            // Password is verified on our server (escalating lockout), which returns a one-time sign-in token
+            const loginRes = await fetch('/api/auth/login', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ email, password: values.password }),
+            })
+            const loginData = await loginRes.json().catch(() => ({}))
+            if (!loginRes.ok || !loginData.token) {
+                const e: any = new Error(loginData.error || "البريد الإلكتروني أو كلمة المرور غير صحيحة")
+                e.code = 'manara/login'
+                throw e
+            }
+            const userCredential = await signInWithCustomToken(auth, loginData.token)
 
             console.log("LoginForm: Login successful for:", userCredential.user.uid)
-            // Get ID token and set session cookie
+
+            // 1. Get or Generate Device ID and Session ID
+            let deviceId = localStorage.getItem('manara_device_id')
+            if (!deviceId) {
+                deviceId = crypto.randomUUID()
+                localStorage.setItem('manara_device_id', deviceId)
+            }
+            // 2. Set server session and register device/session (server generates the sessionId).
+            // Flag the login as in-progress so StatusGuard doesn't treat the new server session as a conflict.
+            try { sessionStorage.setItem('manara_login_pending', '1') } catch {}
             const idToken = await userCredential.user.getIdToken()
             const sessionResponse = await fetch('/api/auth/session', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ idToken })
+                body: JSON.stringify({ idToken, deviceId })
             })
 
             if (!sessionResponse.ok) {
-                throw new Error("فشل إنشاء جلسة الدخول")
+                try { sessionStorage.removeItem('manara_login_pending') } catch {}
+                localStorage.removeItem('manara_active_session_id')
+                const errData = await sessionResponse.json().catch(() => ({}))
+                await auth.signOut()
+                throw new Error(errData.error || "فشل إنشاء جلسة الدخول")
             }
 
-            // Fetch user profile to determine role
+            const sessionData = await sessionResponse.json().catch(() => ({}))
+            if (sessionData?.sessionId) {
+                localStorage.setItem('manara_active_session_id', sessionData.sessionId)
+            }
+            try { sessionStorage.removeItem('manara_login_pending') } catch {}
+
+            // 3. Fetch user profile to determine role
             const profileRef = doc(db, "profiles", userCredential.user.uid)
             console.log("LoginForm: Fetching profile from Firestore...")
             const profileSnap = await getDoc(profileRef)
@@ -74,33 +121,76 @@ export function LoginForm() {
             }
 
             const profile = profileSnap.data()
-            console.log("LoginForm: Profile data:", profile); // Added log for profile data
             console.log("LoginForm: Profile retrieved, role:", profile?.role)
 
             toast.success("تم تسجيل الدخول بنجاح")
 
-            try {
-                if (profile?.role === 'instructor') {
-                    console.log("LoginForm: Navigating to /instructor")
-                    await router.push("/instructor")
-                } else {
-                    console.log("LoginForm: Navigating to /dashboard")
-                    await router.push("/dashboard")
+            // Log activity
+            logActivity({
+                action: "user_login",
+                category: "auth",
+                title: "تسجيل دخول مستخدم",
+                description: `قام المستخدم "${profile?.full_name || userCredential.user.email}" بتسجيل الدخول إلى حسابه بنجاح كـ (${getRoleLabel(profile?.role)})`,
+                status: "success",
+                user_id: userCredential.user.uid,
+                user_name: profile?.full_name || userCredential.user.displayName || "مستخدم",
+                user_email: userCredential.user.email || email,
+                user_role: profile?.role || "student",
+                metadata: {
+                    role: profile?.role,
+                    email: email,
                 }
+            }).catch(() => {})
+
+            if (onSuccess) {
+                setIsLoading(false)
+                onSuccess()
+                return
+            }
+            const homeRoute = getLabsNext() || getHomeRouteForRole(profile?.role)
+            try {
+                console.log("LoginForm: Navigating to", homeRoute)
+                await router.push(homeRoute)
             } catch (navError) {
                 console.error("LoginForm: Navigation failed, forcing reload:", navError)
-                window.location.href = profile?.role === 'instructor' ? "/instructor" : "/dashboard"
+                window.location.href = homeRoute
             }
         } catch (error: any) {
             console.error("LoginForm: Root Error:", error)
-            let message = "خطأ في تسجيل الدخول"
-            if (error.code === 'auth/user-not-found' || error.code === 'auth/wrong-password') {
-                message = "البريد الإلكتروني أو كلمة المرور غير صحيحة"
+            let message = "حدث خطأ أثناء تسجيل الدخول، يرجى المحاولة مرة أخرى."
+            if (error.code === 'manara/login') {
+                // already logged server-side
+                toast.error(error.message)
+                return
             }
-            toast.error(message, {
-                description: error.message,
-            })
+            if (error?.message && !error.code) {
+                message = error.message
+            } else if (error.code === 'auth/user-not-found' || error.code === 'auth/wrong-password' || error.code === 'auth/invalid-credential') {
+                message = "البريد الإلكتروني أو كلمة المرور غير صحيحة"
+            } else if (error.code === 'auth/network-request-failed') {
+                message = "لا يوجد اتصال بالإنترنت، يرجى التحقق من الشبكة."
+            } else if (error.code === 'auth/too-many-requests') {
+                message = "محاولات كثيرة خاطئة، يرجى الانتظار قليلاً ثم المحاولة."
+            }
+
+            // Log login failure
+            logActivity({
+                action: "user_login_failed",
+                category: "auth",
+                title: "فشل تسجيل دخول",
+                description: `محاولة تسجيل دخول فاشلة بالحساب (${email}): ${message}`,
+                status: "failed",
+                user_email: email,
+                error_message: error.message || message,
+                metadata: {
+                    attempted_email: email,
+                    error_code: error.code,
+                }
+            }).catch(() => {})
+
+            toast.error(message)
         } finally {
+            try { sessionStorage.removeItem('manara_login_pending') } catch {}
             setIsLoading(false)
         }
     }
@@ -115,7 +205,7 @@ export function LoginForm() {
                         <FormItem>
                             <FormLabel>البريد الإلكتروني</FormLabel>
                             <FormControl>
-                                <Input placeholder="example@mail.com" {...field} dir="ltr" />
+                                <Input type="email" autoComplete="email" placeholder="example@mail.com" {...field} dir="ltr" className="h-12" />
                             </FormControl>
                             <FormMessage />
                         </FormItem>
@@ -126,15 +216,35 @@ export function LoginForm() {
                     name="password"
                     render={({ field }) => (
                         <FormItem>
-                            <FormLabel>كلمة المرور</FormLabel>
+                            <div className="flex items-center justify-between gap-3">
+                                <FormLabel>كلمة المرور</FormLabel>
+                                <Link href="/forgot-password" className="inline-flex min-h-11 items-center text-sm font-bold underline-offset-4 hover:underline">نسيت كلمة المرور؟</Link>
+                            </div>
                             <FormControl>
-                                <Input type="password" placeholder="••••••••" {...field} dir="ltr" />
+                                <div className="relative">
+                                    <Input 
+                                        type={showPassword ? "text" : "password"} 
+                                        placeholder="••••••••" 
+                                        {...field} 
+                                        dir="ltr" 
+                                        autoComplete="current-password"
+                                        className="h-12 pr-12"
+                                    />
+                                    <button
+                                        type="button"
+                                        onClick={() => setShowPassword(!showPassword)}
+                                        aria-label={showPassword ? "اخفي كلمة المرور" : "اظهر كلمة المرور"}
+                                        className="absolute right-0 top-0 flex h-12 w-12 items-center justify-center text-muted-foreground hover:text-foreground transition-colors"
+                                    >
+                                        {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                                    </button>
+                                </div>
                             </FormControl>
                             <FormMessage />
                         </FormItem>
                     )}
                 />
-                <Button type="submit" className="w-full" disabled={isLoading}>
+                <Button type="submit" className="h-12 w-full text-base font-bold" disabled={isLoading}>
                     {isLoading && <Loader2 className="ml-2 h-4 w-4 animate-spin" />}
                     تسجيل الدخول
                 </Button>
