@@ -43,7 +43,10 @@ export type Attempt = {
     answers: Record<string, any>;
     visited: string[];
     tab_switches: number;
-    typing: Record<string, { keys: number; blocked: number }>;
+    /** per essay question: keys typed, pastes refused, and times a script (not a person) tried to fill the box */
+    typing: Record<string, { keys: number; blocked: number; script?: number }>;
+    /** developer tools shortcuts pressed during the exam */
+    devtools?: number;
     flags: Record<string, { jumps: number; max_jump: number; max_rate: number }>;
     takeovers: number;
     attempt_no: number;
@@ -113,8 +116,8 @@ export async function finalizeAttempt(uid: string, lessonId: string, reason: "su
                 const f = a.flags?.[q.id];
                 const ty = a.typing?.[q.id];
                 const typedTooLittle = ans.length > 40 && (ty?.keys ?? 0) < ans.length * 0.5;
-                if ((f && f.jumps > 0) || typedTooLittle || (ty?.blocked ?? 0) > 0) {
-                    suspicious[q.id] = { jumps: f?.jumps ?? 0, max_jump: f?.max_jump ?? 0, max_rate: f?.max_rate ?? 0, keys: ty?.keys ?? 0, length: ans.length, blocked_pastes: ty?.blocked ?? 0, typed_too_little: typedTooLittle };
+                if ((f && f.jumps > 0) || typedTooLittle || (ty?.blocked ?? 0) > 0 || (ty?.script ?? 0) > 0) {
+                    suspicious[q.id] = { jumps: f?.jumps ?? 0, max_jump: f?.max_jump ?? 0, max_rate: f?.max_rate ?? 0, keys: ty?.keys ?? 0, length: ans.length, blocked_pastes: ty?.blocked ?? 0, script: ty?.script ?? 0, typed_too_little: typedTooLittle };
                 }
             } else {
                 mcqT += pts;
@@ -155,6 +158,7 @@ export async function finalizeAttempt(uid: string, lessonId: string, reason: "su
             needs_grading: essay,
             end_reason: reason,
             tab_switches: a.tab_switches || 0,
+            devtools: a.devtools || 0,
             started_at: new Date(a.started_at).toISOString(),
             suspicious_paste: Object.keys(suspicious).length ? suspicious : null,
             submitted_at: nowIso,

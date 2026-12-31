@@ -6,31 +6,15 @@ import Link from "next/link"
 
 import { useState, useEffect } from "react"
 import { useParams, useRouter } from "next/navigation"
-import { auth, db } from "@/lib/firebase/config"
 import { teacherData, useTeacher } from "@/components/instructor/teacher-context"
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
+import { Card, CardContent, CardHeader } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
-import {
-    Users,
-    Mail,
-    Phone,
-    GraduationCap,
-    Loader2,
-    TrendingUp,
-    CheckCircle2,
-    FileText,
-    ArrowRight,
-    Calendar,
-    Award,
-    Activity,
-    UserMinus,
-    MessageSquare,
-    CheckCircle,
-    PauseCircle,
-    PlayCircle
-} from "lucide-react"
+import { ArrowRight, CheckCircle, ChevronDown, FileText, Loader2, MoreVertical, PauseCircle, PlayCircle, ShieldAlert, UserMinus } from "lucide-react"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { Box, Empty, ExamDetails, InsightsState, Meter, Overview, scoreText, Watching } from "@/components/instructor/student-insights-view"
+import type { Insights } from "@/lib/student-insights"
 import { toast } from "sonner"
-import { Progress } from "@/components/ui/progress"
 import { Badge } from "@/components/ui/badge"
 import {
     Sheet,
@@ -82,8 +66,21 @@ export default function StudentProfilePage() {
             .catch(() => {})
     }, [studentId])
 
+    // level, weak points and watching: worked out on the server
+    const [insights, setInsights] = useState<Insights | null>(null)
+    const [insightsFailed, setInsightsFailed] = useState(false)
+    const [openExam, setOpenExam] = useState<string | null>(null)
+    const loadInsights = () => {
+        setInsightsFailed(false)
+        fetch(`/api/instructor/students/insights?studentId=${encodeURIComponent(String(studentId))}`, { cache: "no-store" })
+            .then((r) => (r.ok ? r.json() : Promise.reject()))
+            .then(setInsights)
+            .catch(() => setInsightsFailed(true))
+    }
+
     useEffect(() => {
         fetchStudentData()
+        loadInsights()
     }, [studentId])
 
     const openGradingSheet = async (sub: any) => {
@@ -138,6 +135,7 @@ export default function StudentProfilePage() {
             toast.success(`تم حفظ التصحيح! الدرجة النهائية ${data.score}%`)
             setIsGradingSheetOpen(false)
             fetchStudentData()
+            loadInsights()
         } catch (error: any) {
             console.error("Error saving grades:", error)
             toast.error(error?.message || "حدث خطأ أثناء حفظ التصحيح")
@@ -282,297 +280,204 @@ export default function StudentProfilePage() {
         return <AnalyticsSkeleton />
     }
 
-    const stats = {
-        totalCourses: enrollments.length,
-        avgProgress: averageProgress(enrollments, (id) => instructorCourses.get(id)),
-        avgScore: submissions.length > 0
-            ? Math.round(submissions.reduce((acc, curr) => acc + (curr.score || 0), 0) / submissions.length)
-            : 0,
-        completedModules: enrollments.reduce((acc, curr) => {
-            const courseData = instructorCourses.get(curr.course_id)
-            if (!courseData || !courseData.modules) return acc
-
-            const completedLessons = curr.completed_lessons || []
-            const finishedModules = courseData.modules.filter((mod: any) =>
-                mod.lessons && mod.lessons.length > 0 && mod.lessons.every((les: any) => completedLessons.map(String).includes(String(les.id)))
-            )
-            return acc + finishedModules.length
-        }, 0)
-    }
+    const joined = studentProfile?.created_at ? new Date(studentProfile.created_at).toLocaleDateString("ar-EG", { year: "numeric", month: "long", day: "numeric" }) : ""
+    const waiting = submissions.filter((s) => s.needs_grading).length
 
     return (
-        <div className="container py-10 space-y-8 font-arabic animate-in fade-in duration-500">
-            {/* Header & Navigation */}
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 border-b pb-8">
-                <div className="flex items-center gap-6">
-                    <Button variant="outline" size="icon" onClick={() => router.back()} className="rounded-full h-12 w-12 hover:bg-primary hover:text-white transition-all shadow-sm">
-                        <ArrowRight className="h-6 w-6" />
-                    </Button>
-                    <div className="flex items-center gap-5">
-                        <div className="h-20 w-20 rounded-2xl bg-primary/10 flex items-center justify-center text-primary font-bold text-3xl border-2 border-primary/20 shadow-inner overflow-hidden">
-                            {studentProfile?.avatar_url ? (
-                                <img src={studentProfile.avatar_url} alt={studentProfile.full_name} className="w-full h-full object-cover" />
-                            ) : (
-                                studentProfile?.full_name?.charAt(0) || "S"
-                            )}
-                        </div>
-                        <div>
-                            <h1 className="text-3xl font-black tracking-tight">{studentProfile?.full_name}</h1>
-                            <div className="flex flex-wrap gap-3 mt-2">
-                                <Badge variant="secondary" className="gap-1.5 px-3 py-1 text-xs">
-                                    <Mail className="h-3.5 w-3.5" />
-                                    {studentProfile?.email}
-                                </Badge>
-                                {onHold ? (
-                                    <Badge variant="outline" className="gap-1.5 px-3 py-1 text-xs border-amber-400 text-amber-600">
-                                        <PauseCircle className="h-3.5 w-3.5" />
-                                        مستبعد مؤقتاً
-                                    </Badge>
-                                ) : (
-                                    <Badge variant="outline" className="gap-1.5 px-3 py-1 text-xs border-primary/30 text-primary">
-                                        <Activity className="h-3.5 w-3.5" />
-                                        طالب نشط
-                                    </Badge>
+        <div dir="rtl" className="mx-auto w-full max-w-5xl space-y-4 font-arabic">
+            <div className="flex flex-wrap items-center gap-4 rounded-2xl border bg-card p-5">
+                <Button variant="ghost" size="icon" aria-label="رجوع" onClick={() => router.back()} className="shrink-0 rounded-xl">
+                    <ArrowRight className="h-5 w-5" />
+                </Button>
+                <div className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-sky-500/10 text-xl font-bold text-sky-700 dark:text-sky-300">
+                    {studentProfile?.avatar_url ? <img src={studentProfile.avatar_url} alt="" className="h-full w-full object-cover" /> : studentProfile?.full_name?.charAt(0) || "ط"}
+                </div>
+                <div className="min-w-0 flex-1">
+                    <h1 className="truncate text-xl font-black">{studentProfile?.full_name}</h1>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                        {onHold ? <span className="font-bold text-amber-600 dark:text-amber-400">مستبعد مؤقتاً</span> : "طالب نشط"} • خلّص {averageProgress(enrollments, (id) => instructorCourses.get(id))}% من كورساتك
+                    </p>
+                </div>
+                {can("students") && (
+                    <div className="flex items-center gap-2">
+                        {onHold && (
+                            <Button size="sm" className="gap-2 rounded-xl bg-emerald-600 text-white hover:bg-emerald-700" onClick={() => handleHold("release")} disabled={isActionLoading}>
+                                <PlayCircle className="h-4 w-4" />
+                                فك الاستبعاد المؤقت
+                            </Button>
+                        )}
+                        <DropdownMenu dir="rtl">
+                            <DropdownMenuTrigger asChild>
+                                <Button variant="ghost" size="icon" aria-label="إجراءات على الطالب" className="rounded-xl" disabled={isActionLoading || enrollments.length === 0}>
+                                    <MoreVertical className="h-5 w-5" />
+                                </Button>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="end" className="font-arabic">
+                                {!onHold && (
+                                    <DropdownMenuItem className="gap-2" onSelect={() => setHoldOpen(true)}>
+                                        <PauseCircle className="h-4 w-4" />
+                                        استبعاد الطالب مؤقتاً
+                                    </DropdownMenuItem>
                                 )}
-                            </div>
-                        </div>
+                                <DropdownMenuItem variant="destructive" className="gap-2" onSelect={() => setKickOpen(true)}>
+                                    <UserMinus className="h-4 w-4" />
+                                    استبعاد من الكورسات
+                                </DropdownMenuItem>
+                            </DropdownMenuContent>
+                        </DropdownMenu>
                     </div>
-                </div>
-                {can("students") && <div className="flex gap-3 flex-wrap">
-                    {onHold ? (
-                        <Button variant="outline" className="gap-2 px-6 rounded-xl border-emerald-500 text-emerald-600 hover:bg-emerald-50" onClick={() => handleHold("release")} disabled={isActionLoading}>
-                            <PlayCircle className="h-4 w-4" />
-                            فك الاستبعاد المؤقت
-                        </Button>
+                )}
+            </div>
+
+            <Tabs defaultValue="overview" dir="rtl" className="gap-4">
+                <TabsList className="grid h-11! w-full grid-cols-4 rounded-xl">
+                    <TabsTrigger value="overview" className="px-1 text-xs sm:text-sm">نظرة عامة</TabsTrigger>
+                    <TabsTrigger value="exams" className="px-1 text-xs sm:text-sm">
+                        الامتحانات
+                        {waiting > 0 && <span className="rounded-full bg-sky-500/15 px-1.5 text-[11px] font-bold text-sky-700 dark:text-sky-300">{waiting}</span>}
+                    </TabsTrigger>
+                    <TabsTrigger value="watch" className="px-1 text-xs sm:text-sm">المشاهدة</TabsTrigger>
+                    <TabsTrigger value="info" className="px-1 text-xs sm:text-sm">البيانات</TabsTrigger>
+                </TabsList>
+
+                <TabsContent value="overview">{insights ? <Overview data={insights} /> : <InsightsState failed={insightsFailed} onRetry={loadInsights} />}</TabsContent>
+
+                <TabsContent value="exams">
+                    {submissions.length === 0 ? (
+                        <Box>
+                            <Empty>لسه ما سلّمش أي امتحان.</Empty>
+                        </Box>
                     ) : (
-                        <Button variant="outline" className="gap-2 px-6 rounded-xl border-amber-500 text-amber-600 hover:bg-amber-50" onClick={() => setHoldOpen(true)} disabled={isActionLoading || enrollments.length === 0}>
-                            <PauseCircle className="h-4 w-4" />
-                            استبعاد الطالب مؤقتاً
-                        </Button>
-                    )}
-                    <Button variant="destructive" className="gap-2 px-6 rounded-xl hover:shadow-lg transition-all" onClick={() => setKickOpen(true)} disabled={isActionLoading || enrollments.length === 0}>
-                        <UserMinus className="h-4 w-4" />
-                        استبعاد من الكورسات
-                    </Button>
-                </div>}
-            </div>
-
-            {/* Stats Grid */}
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-                {[
-                    { label: "الكورسات المشترك بها", value: stats.totalCourses, icon: GraduationCap, color: "bg-blue-50 text-blue-600" },
-                    { label: "متوسط التقدم الحالي", value: `${stats.avgProgress}%`, icon: TrendingUp, color: "bg-orange-50 text-orange-600" },
-                    { label: "متوسط الدرجات", value: `${stats.avgScore}%`, icon: Award, color: "bg-green-50 text-green-600" },
-                    { label: "الوحدات المكتملة", value: stats.completedModules, icon: CheckCircle2, color: "bg-purple-50 text-purple-600" },
-                ].map((stat, i) => (
-                    <Card key={i} className="border-none shadow-sm bg-zinc-50/50 hover:bg-zinc-100/50 transition-colors">
-                        <CardContent className="p-6 flex flex-col items-center text-center gap-2">
-                            <div className={`p-3 rounded-xl ${stat.color}`}>
-                                <stat.icon className="h-6 w-6" />
-                            </div>
-                            <p className="text-2xl font-black">{stat.value}</p>
-                            <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">{stat.label}</p>
-                        </CardContent>
-                    </Card>
-                ))}
-            </div>
-
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-                {/* Left Column: Details & Contact */}
-                <div className="lg:col-span-1 space-y-6">
-                    <Card className="border-2 shadow-xl overflow-hidden">
-                        <CardHeader className="bg-primary/5 border-b">
-                            <CardTitle className="text-lg font-bold flex items-center gap-2">
-                                <Users className="h-5 w-5 text-primary" />
-                                معلومات التواصل
-                            </CardTitle>
-                        </CardHeader>
-                        <CardContent className="p-6 space-y-6">
-                            <div className="space-y-4">
-                                <div className="flex items-start gap-4 p-4 rounded-xl bg-muted/20">
-                                    <Phone className="h-5 w-5 text-muted-foreground mt-1" />
-                                    <div>
-                                        <p className="text-[10px] font-bold text-muted-foreground">رقم هاتف الطالب</p>
-                                        <p className="font-bold text-lg tabular-nums">{studentProfile?.phone || "غير متوفر"}</p>
-                                    </div>
-                                </div>
-                                <div className="flex items-start gap-4 p-4 rounded-xl bg-muted/20">
-                                    <MessageSquare className="h-5 w-5 text-muted-foreground mt-1" />
-                                    <div>
-                                        <p className="text-[10px] font-bold text-muted-foreground">رقم هاتف ولي الأمر</p>
-                                        <p className="font-bold text-lg tabular-nums">{studentProfile?.parent_phone || "غير متوفر"}</p>
-                                    </div>
-                                </div>
-                                <div className="flex items-start gap-4 p-4 rounded-xl bg-muted/20">
-                                    <Calendar className="h-5 w-5 text-muted-foreground mt-1" />
-                                    <div>
-                                        <p className="text-[10px] font-bold text-muted-foreground">تاريخ الانضمام للأكاديمية</p>
-                                        <p className="font-bold text-lg">
-                                            {studentProfile?.created_at ? new Date(studentProfile.created_at).toLocaleDateString('ar-EG', { year: 'numeric', month: 'long', day: 'numeric' }) : "غير معروف"}
-                                        </p>
-                                    </div>
-                                </div>
-                            </div>
-                        </CardContent>
-                    </Card>
-                </div>
-
-                {/* Right Column: Progress & Performance */}
-                <div className="lg:col-span-2 space-y-8">
-                    {/* Course Progress */}
-                    <section className="space-y-4">
-                        <h2 className="text-2xl font-black flex items-center gap-3">
-                            <GraduationCap className="h-7 w-7 text-primary" />
-                            التقدم الدراسي في كورساتي
-                        </h2>
-                        <div className="grid grid-cols-1 gap-4">
-                            {enrollments.length > 0 ? enrollments.map((enr) => (
-                                <Card key={enr.id} className="group hover:border-primary/40 transition-all border-2">
-                                    <CardContent className="p-6">
-                                        <div className="flex flex-col md:flex-row justify-between gap-6">
-                                            <div className="flex-1 space-y-4">
-                                                <div className="flex flex-wrap items-center gap-3">
-                                                    <h3 className="text-xl font-black group-hover:text-primary transition-colors">{enr.courseTitle}</h3>
-                                                    {enr.progress >= 100 && <Badge className="bg-green-600 text-[10px]">مكتمل</Badge>}
-                                                </div>
-                                                <div className="space-y-2">
-                                                    <div className="flex justify-between text-xs font-bold px-1">
-                                                        <span>نسبة الإنجاز</span>
-                                                        <span>{enr.progress}%</span>
-                                                    </div>
-                                                    <Progress value={enr.progress} className="h-2.5" />
-                                                </div>
-                                                <div className="flex items-center gap-4 text-xs text-muted-foreground font-bold">
-                                                    <span className="flex items-center gap-1.5 bg-muted/50 px-3 py-1 rounded-full">
-                                                        <CheckCircle2 className="h-3.5 w-3.5" />
-                                                        خلّص {enr.done} من {enr.total}
-                                                    </span>
-                                                    <span className="flex items-center gap-1.5 bg-muted/50 px-3 py-1 rounded-full">
-                                                        <Calendar className="h-3.5 w-3.5" />
-                                                        بدأ في {new Date(enr.enrolled_at).toLocaleDateString('ar-EG')}
-                                                    </span>
-                                                </div>
+                        <div className="space-y-4">
+                            {[...submissions].sort((a, b) => subTime(b) - subTime(a)).map((sub) => {
+                                const attempt = sub.attempt || 1
+                                const last = attempt === latestAttempt.get(`${sub.course_id}_${sub.lesson_id}`)
+                                const detail = insights?.exams[sub.id]
+                                const open = openExam === sub.id
+                                const by = sub.retake?.granted_by_role === "support" ? `دعم المنصة (${sub.retake?.granted_by_name})` : sub.retake?.granted_by_role === "admin" ? "إدارة المنصة" : sub.retake?.granted_by_name || "المدرس"
+                                return (
+                                    <Box key={sub.id}>
+                                        <div className="flex items-start justify-between gap-4">
+                                            <div className="min-w-0">
+                                                <h3 className="text-base font-bold leading-6">{lessonTitle(sub) || "امتحان"}</h3>
+                                                <p className="mt-1 text-xs leading-5 text-muted-foreground">
+                                                    {instructorCourses.get(sub.course_id)?.title || "الكورس"} • {formatDateTime(sub.submitted_at) || "التاريخ مش متسجل"}
+                                                </p>
+                                                {(attempt > 1 || !last) && (
+                                                    <p className="mt-1 text-xs leading-5 text-muted-foreground">
+                                                        {attempt > 1 ? `محاولة ${attempt} بإذن ${by}${sub.retake?.reason ? `، السبب: ${sub.retake.reason}` : ""}` : "المحاولة الأولى"}
+                                                        {!last && " • اتعادت"}
+                                                    </p>
+                                                )}
                                             </div>
+                                            {sub.needs_grading ? (
+                                                <span className="shrink-0 rounded-full bg-sky-500/10 px-3 py-1 text-xs font-bold text-sky-700 dark:text-sky-300">مستني التصحيح</span>
+                                            ) : (
+                                                <span className={`shrink-0 text-xl font-black tabular-nums ${scoreText(sub.score || 0)}`}>{sub.score || 0}%</span>
+                                            )}
                                         </div>
-                                    </CardContent>
-                                </Card>
-                            )) : (
-                                <div className="text-center py-12 bg-muted/10 rounded-3xl border-2 border-dashed">
-                                    <p className="font-bold text-muted-foreground">لا توجد اشتراكات فعالة حالياً</p>
-                                </div>
-                            )}
+                                        <div className="mt-4 flex flex-wrap gap-2">
+                                            {sub.needs_grading && can("grading") && (
+                                                <Button size="sm" className="gap-2 rounded-xl bg-sky-600 text-white hover:bg-sky-700" onClick={() => openGradingSheet(sub)}>
+                                                    <FileText className="h-4 w-4" />
+                                                    تصحيح الآن
+                                                </Button>
+                                            )}
+                                            {detail && (
+                                                <Button size="sm" variant="secondary" aria-expanded={open} className="gap-2 rounded-xl" onClick={() => setOpenExam(open ? null : sub.id)}>
+                                                    تفاصيل الامتحان
+                                                    {detail.events.length > 0 && <ShieldAlert className="h-4 w-4 text-amber-600 dark:text-amber-400" aria-label="فيه ملاحظات" />}
+                                                    <ChevronDown className={`h-4 w-4 transition ${open ? "rotate-180" : ""}`} aria-hidden />
+                                                </Button>
+                                            )}
+                                            {last && sub.lesson_id && (
+                                                <Button size="sm" className="rounded-xl bg-violet-500/10 text-violet-700 hover:bg-violet-500/20 dark:text-violet-300" onClick={() => setRetakeFor(sub)}>
+                                                    ↻ اسمحله يعيد
+                                                </Button>
+                                            )}
+                                        </div>
+                                        {open && detail && (
+                                            <div className="mt-4">
+                                                <ExamDetails d={detail} />
+                                            </div>
+                                        )}
+                                    </Box>
+                                )
+                            })}
                         </div>
-                    </section>
-
-                    {studentLog && (studentLog.requests.length > 0 || studentLog.retakes.length > 0) && (
-                        <section className="space-y-3">
-                            <h2 className="text-2xl font-black flex items-center gap-3">
-                                <FileText className="h-7 w-7 text-primary" />
-                                طلبات الدعم والإعادات
-                            </h2>
-                            <Card className="border-2">
-                                <CardContent className="p-0 divide-y">
-                                    {studentLog.retakes.map((g, i) => (
-                                        <div key={`g${i}`} className="p-4 flex items-start justify-between gap-3 text-sm">
-                                            <div>
-                                                <div className="font-bold">↻ اتسمحله يعيد &quot;{g.title}&quot; — {g.course_title}</div>
-                                                <div className="text-xs text-muted-foreground mt-0.5">السبب: {g.reason}</div>
-                                            </div>
-                                            <div className="text-left shrink-0">
-                                                <span className={`text-[11px] font-bold rounded-full px-2 py-0.5 ${g.by_role === "المدرس" ? "bg-violet-500/15 text-violet-700 dark:text-violet-300" : "bg-sky-500/15 text-sky-700 dark:text-sky-300"}`}>
-                                                    بإذن {g.by_role === "المدرس" ? g.by_name : `${g.by_role} (${g.by_name})`}
-                                                </span>
-                                                <div className="text-[11px] text-muted-foreground mt-1">{new Date(g.at).toLocaleString("ar-EG", { dateStyle: "medium", timeStyle: "short" })}</div>
-                                            </div>
-                                        </div>
-                                    ))}
-                                    {studentLog.requests.map((r) => (
-                                        <Link key={r.id} href={can("support") ? `/instructor/requests/${r.id}` : "#"} aria-disabled={!can("support")} className="p-4 flex items-start justify-between gap-3 text-sm hover:bg-muted/30">
-                                            <div>
-                                                <div className="font-bold">طلب دعم #{r.number} — {r.course_title}</div>
-                                                <div className="text-xs text-muted-foreground mt-0.5">حوّله {r.transferred_by_name || "دعم المنصة"} • {new Date(r.transferred_at).toLocaleDateString("ar-EG")}</div>
-                                            </div>
-                                            <span className={`shrink-0 text-[11px] font-bold rounded-full px-2 py-0.5 ${r.status === "closed" ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300" : r.owner !== "instructor" ? "bg-muted" : r.overdue ? "bg-rose-500/15 text-rose-700 dark:text-rose-300" : "bg-amber-500/15 text-amber-700 dark:text-amber-300"}`}>
-                                                {r.status === "closed" ? (r.outcome === "unsolved" ? "اتقفل من غير حل" : "اتحل") : r.owner !== "instructor" ? "مع دعم المنصة" : r.overdue ? "متأخر" : "مفتوح"}
-                                            </span>
-                                        </Link>
-                                    ))}
-                                </CardContent>
-                            </Card>
-                        </section>
                     )}
+                </TabsContent>
 
-                    {/* Performance History */}
-                    <section className="space-y-4">
-                        <h2 className="text-2xl font-black flex items-center gap-3">
-                            <FileText className="h-7 w-7 text-primary" />
-                            سجل الاختبارات والواجبات
-                        </h2>
-                        <Card className="border-2">
-                            <CardContent className="p-0">
-                                {submissions.length > 0 ? (
-                                    <div className="divide-y-2 divide-muted/30">
-                                        {[...submissions].sort((a, b) => subTime(b) - subTime(a)).map((sub, idx) => (
-                                            <div key={sub.id || idx} className="p-6 hover:bg-muted/30 transition-colors flex items-center justify-between gap-4">
-                                                <div className="flex items-center gap-4">
-                                                    <div className={`h-12 w-12 rounded-xl flex items-center justify-center ${sub.type === 'assignment' ? 'bg-blue-100 text-blue-600' : 'bg-primary/10 text-primary'}`}>
-                                                        {sub.type === 'assignment' ? <FileText className="h-6 w-6" /> : <Award className="h-6 w-6" />}
-                                                    </div>
-                                                    <div>
-                                                        <p className="font-black text-lg">
-                                                            {lessonTitle(sub) || (sub.type === 'assignment' ? "واجب منزلي" : "اختبار")} - {instructorCourses.get(sub.course_id)?.title || "الكورس"}
-                                                        </p>
-                                                        <p className="text-xs text-muted-foreground font-bold">
-                                                            {formatDateTime(sub.submitted_at) || "غير معروف"}
-                                                        </p>
-                                                        <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
-                                                            <span className={`text-[11px] font-bold rounded-full px-2 py-0.5 ${(sub.attempt || 1) > 1 ? "bg-violet-500/15 text-violet-700 dark:text-violet-300" : "bg-muted text-muted-foreground"}`}>
-                                                                {(sub.attempt || 1) > 1
-                                                                    ? `محاولة ${sub.attempt} • بإذن ${sub.retake?.granted_by_role === "support" ? `دعم المنصة (${sub.retake?.granted_by_name})` : sub.retake?.granted_by_role === "admin" ? "إدارة المنصة" : sub.retake?.granted_by_name || "المدرس"}`
-                                                                    : "المحاولة الأولى"}
-                                                            </span>
-                                                            {sub.retake?.reason && <span className="text-[11px] text-muted-foreground">السبب: {sub.retake.reason}</span>}
-                                                            {(sub.attempt || 1) < (latestAttempt.get(`${sub.course_id}_${sub.lesson_id}`) || 1) && (
-                                                                <span className="text-[11px] font-bold rounded-full px-2 py-0.5 bg-zinc-500/10 text-muted-foreground">اتعادت</span>
-                                                            )}
-                                                        </div>
-                                                        {(sub.attempt || 1) === latestAttempt.get(`${sub.course_id}_${sub.lesson_id}`) && sub.lesson_id && (
-                                                            <Button size="sm" className="h-8 mt-2 text-xs font-bold gap-1 bg-violet-600 hover:bg-violet-700 text-white shadow-sm" onClick={() => setRetakeFor(sub)}>
-                                                                ↻ اسمحله يعيد الامتحان
-                                                            </Button>
-                                                        )}
-                                                    </div>
-                                                </div>
-                                                <div className="text-right flex flex-col items-end gap-1">
-                                                    {sub.needs_grading ? (
-                                                        <div className="flex flex-col items-end gap-2">
-                                                            <Badge className="bg-blue-600 animate-pulse text-[10px] px-3 py-1">في انتظار التصحيح</Badge>
-                                                            {can("grading") && <Button size="sm" variant="outline" className="h-8 gap-1 text-xs border-blue-200 text-blue-700 hover:bg-blue-50" onClick={() => openGradingSheet(sub)}>
-                                                                <FileText className="h-3 w-3" />
-                                                                تصحيح الآن
-                                                            </Button>}
-                                                        </div>
-                                                    ) : (
-                                                        <div className={`text-2xl font-black px-4 py-1.5 rounded-2xl ${sub.score >= 50 ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'}`}>
-                                                            {sub.score}%
-                                                        </div>
-                                                    )}
-                                                    <p className="text-[10px] font-bold text-muted-foreground mt-1 tracking-widest uppercase">النتيجة النهائية</p>
-                                                </div>
-                                            </div>
-                                        ))}
+                <TabsContent value="watch">{insights ? <Watching data={insights.watch} /> : <InsightsState failed={insightsFailed} onRetry={loadInsights} />}</TabsContent>
+
+                <TabsContent value="info" className="grid gap-4 lg:grid-cols-2">
+                    <Box title="بيانات التواصل">
+                        <dl className="space-y-4 text-sm">
+                            {[
+                                ["موبايل الطالب", studentProfile?.phone],
+                                ["موبايل ولي الأمر", studentProfile?.parent_phone],
+                                ["الإيميل", studentProfile?.email],
+                                ["على المنصة من", joined],
+                            ].map(([k, v]) => (
+                                <div key={k} className="flex items-baseline justify-between gap-4">
+                                    <dt className="shrink-0 text-muted-foreground">{k}</dt>
+                                    <dd className="min-w-0 break-words text-left font-medium" dir="auto">{v || "مش متسجل"}</dd>
+                                </div>
+                            ))}
+                        </dl>
+                    </Box>
+                    <Box title="كورساته معاك">
+                        {enrollments.length ? (
+                            <ul className="space-y-5">
+                                {enrollments.map((enr) => (
+                                    <li key={enr.id} className="space-y-2">
+                                        <div className="flex items-baseline justify-between gap-3 text-sm">
+                                            <span className="min-w-0 font-medium">{enr.courseTitle}</span>
+                                            <span className="shrink-0 font-bold tabular-nums">{enr.progress}%</span>
+                                        </div>
+                                        <Meter value={enr.progress} label={enr.courseTitle} neutral />
+                                        <p className="text-xs text-muted-foreground">
+                                            خلّص {enr.done} من {enr.total}
+                                            {dateMs(enr.enrolled_at) ? ` • بدأ ${new Date(dateMs(enr.enrolled_at)).toLocaleDateString("ar-EG", { day: "numeric", month: "long", year: "numeric" })}` : ""}
+                                        </p>
+                                    </li>
+                                ))}
+                            </ul>
+                        ) : (
+                            <Empty>مش مشترك في كورس دلوقتي.</Empty>
+                        )}
+                    </Box>
+                    {studentLog && (studentLog.requests.length > 0 || studentLog.retakes.length > 0) && (
+                        <Box title="طلبات الدعم والإعادات" className="lg:col-span-2">
+                            <div className="divide-y">
+                                {studentLog.retakes.map((g, i) => (
+                                    <div key={`g${i}`} className="flex items-start justify-between gap-4 py-3 text-sm">
+                                        <div className="min-w-0">
+                                            <p className="font-medium">↻ اتسمحله يعيد &quot;{g.title}&quot;</p>
+                                            <p className="mt-1 text-xs leading-5 text-muted-foreground">{g.course_title} • السبب: {g.reason}</p>
+                                        </div>
+                                        <div className="shrink-0 text-left text-xs text-muted-foreground">
+                                            <p>بإذن {g.by_role === "المدرس" ? g.by_name : `${g.by_role} (${g.by_name})`}</p>
+                                            <p className="mt-1">{new Date(g.at).toLocaleDateString("ar-EG")}</p>
+                                        </div>
                                     </div>
-                                ) : (
-                                    <div className="text-center py-16">
-                                        <FileText className="h-12 w-12 text-muted-foreground mx-auto mb-4 opacity-20" />
-                                        <p className="font-bold text-muted-foreground">لم يتم تسليم أي واجبات أو اختبارات بعد</p>
-                                    </div>
-                                )}
-                            </CardContent>
-                        </Card>
-                    </section>
-                </div>
-            </div>
+                                ))}
+                                {studentLog.requests.map((r) => (
+                                    <Link key={r.id} href={can("support") ? `/instructor/requests/${r.id}` : "#"} aria-disabled={!can("support")} className="flex items-start justify-between gap-4 py-3 text-sm hover:opacity-80">
+                                        <div className="min-w-0">
+                                            <p className="font-medium">طلب دعم #{r.number}</p>
+                                            <p className="mt-1 text-xs leading-5 text-muted-foreground">{r.course_title} • حوّله {r.transferred_by_name || "دعم المنصة"} يوم {new Date(r.transferred_at).toLocaleDateString("ar-EG")}</p>
+                                        </div>
+                                        <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-bold ${r.status === "closed" ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300" : r.owner !== "instructor" ? "bg-muted" : r.overdue ? "bg-rose-500/15 text-rose-700 dark:text-rose-300" : "bg-amber-500/15 text-amber-700 dark:text-amber-300"}`}>
+                                            {r.status === "closed" ? (r.outcome === "unsolved" ? "اتقفل من غير حل" : "اتحل") : r.owner !== "instructor" ? "مع دعم المنصة" : r.overdue ? "متأخر" : "مفتوح"}
+                                        </span>
+                                    </Link>
+                                ))}
+                            </div>
+                        </Box>
+                    )}
+                </TabsContent>
+            </Tabs>
 
             {/* Grading Sheet */}
             <Sheet open={isGradingSheetOpen} onOpenChange={setIsGradingSheetOpen}>

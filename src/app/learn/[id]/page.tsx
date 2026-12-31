@@ -60,7 +60,6 @@ export default function LearnPage() {
     const [profile, setProfile] = useState<any>(null)
     const [isCheckingRestrictions, setIsCheckingRestrictions] = useState(true)
     const [isSidebarHidden, setIsSidebarHidden] = useState(false)
-    const [videoStartTime, setVideoStartTime] = useState(0)
     const [isSheetOpen, setIsSheetOpen] = useState(false)
     const [fileMediaUrl, setFileMediaUrl] = useState<string>("")
     const [holdInfo, setHoldInfo] = useState<any>(null)
@@ -334,25 +333,6 @@ export default function LearnPage() {
 
                                             // Auto-close sheet on mobile
                                             setIsSheetOpen(false)
-
-                                            // Fetch video progress if it's a video
-                                            if (lesson.type === 'video' || !lesson.type) {
-                                                const fetchProgress = async () => {
-                                                    try {
-                                                        const pRef = doc(db, "video_progress", `${user.uid}_${lesson.id}`)
-                                                        const pSnap = await getDoc(pRef)
-                                                        if (pSnap.exists()) {
-                                                            setVideoStartTime(pSnap.data().current_time || 0)
-                                                        } else {
-                                                            setVideoStartTime(0)
-                                                        }
-                                                    } catch (err) {
-                                                        console.error("Error fetching video progress:", err)
-                                                        setVideoStartTime(0)
-                                                    }
-                                                }
-                                                fetchProgress()
-                                            }
                                         }}
                                         className={`flex items-center gap-3 px-6 py-4 text-sm text-right transition-colors hover:bg-muted/50 ${currentLesson?.id === lesson.id ? "bg-primary/5 text-primary border-r-2 border-primary" : ""
                                             } ${locked ? "opacity-50 cursor-not-allowed" : ""}`}
@@ -462,7 +442,6 @@ export default function LearnPage() {
                                     lessonId={currentLesson?.id}
                                     userEmail={profile?.email || user?.email}
                                     studentId={profile?.student_id || profile?.studentId || user?.uid}
-                                    startTime={videoStartTime}
                                     questions={Array.isArray(currentLesson?.video_questions) ? currentLesson.video_questions : []}
                                 />
                                 {currentLesson?.description && (

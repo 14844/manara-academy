@@ -28,6 +28,8 @@ type Props = {
 }
 
 const NO_PASTE = "ممنوع اللصق هنا - يجب كتابة الإجابة بنفسك"
+type Typing = Record<string, { keys: number; blocked: number; script: number }>
+const NO_TYPING = { keys: 0, blocked: 0, script: 0 }
 const SAVE_EVERY = 2500
 const HEARTBEAT = 15000
 const MAX_INPUT_JUMP = 25 // one input event can't add more than this when a human types
@@ -58,7 +60,8 @@ export function ExamRunner({ courseId, lessonId, title, description, duration, q
     const sid = useRef<string | null>(null)
     const offset = useRef(0)
     const dirty = useRef<Set<string>>(new Set())
-    const typing = useRef<Record<string, { keys: number; blocked: number }>>({})
+    const typing = useRef<Typing>({})
+    const devtools = useRef(0)
     const answersRef = useRef(answers)
     answersRef.current = answers
     const visitedRef = useRef(visited)
@@ -119,13 +122,16 @@ export function ExamRunner({ courseId, lessonId, title, description, duration, q
         typing.current = {}
         const sent = new Set(dirty.current)
         dirty.current = new Set()
-        return { patch, t, sent }
+        const tools = devtools.current
+        devtools.current = 0
+        return { patch, t, sent, tools }
     }
-    const restore = (p: { patch: Record<string, any>; t: Record<string, { keys: number; blocked: number }>; sent: Set<string> }) => {
+    const restore = (p: { patch: Record<string, any>; t: Typing; sent: Set<string>; tools: number }) => {
+        devtools.current += p.tools
         p.sent.forEach((q) => dirty.current.add(q))
         for (const [q, v] of Object.entries(p.t)) {
-            const cur = typing.current[q] || { keys: 0, blocked: 0 }
-            typing.current[q] = { keys: cur.keys + v.keys, blocked: cur.blocked + v.blocked }
+            const cur = typing.current[q] || NO_TYPING
+            typing.current[q] = { keys: cur.keys + v.keys, blocked: cur.blocked + v.blocked, script: cur.script + v.script }
         }
     }
 
@@ -134,7 +140,7 @@ export function ExamRunner({ courseId, lessonId, title, description, duration, q
             if (!sid.current) return
             const p = takePatch()
             try {
-                const r = await api(action, { answers: p.patch, typing: p.t, visited: [...visitedRef.current] })
+                const r = await api(action, { answers: p.patch, typing: p.t, devtools: p.tools, visited: [...visitedRef.current] })
                 lastContact.current = Date.now()
                 setOffline(false)
                 if (!handle(r) && !r.data?.finished && !r.data?.takenOver) {
@@ -233,7 +239,7 @@ export function ExamRunner({ courseId, lessonId, title, description, duration, q
         if (phase !== "running") return
         const i = setInterval(() => {
             if (finishing.current) return
-            if (dirty.current.size || Object.keys(typing.current).length || Date.now() - lastContact.current > HEARTBEAT) flush("save")
+            if (dirty.current.size || devtools.current || Object.keys(typing.current).length || Date.now() - lastContact.current > HEARTBEAT) flush("save")
         }, SAVE_EVERY)
         const online = () => flush("save")
         window.addEventListener("online", online)
@@ -261,7 +267,18 @@ export function ExamRunner({ courseId, lessonId, title, description, duration, q
             e.preventDefault()
         }
         window.addEventListener("beforeunload", unload)
+        // F12, Ctrl+Shift+I/J/C, Ctrl+U: by key position, so it works on an Arabic keyboard too
+        const tools = (e: KeyboardEvent) => {
+            const mod = e.ctrlKey || e.metaKey
+            if (!(e.key === "F12" || (mod && (e.shiftKey || e.altKey) && ["KeyI", "KeyJ", "KeyC"].includes(e.code)) || (mod && e.code === "KeyU"))) return
+            e.preventDefault()
+            if (e.repeat || !e.isTrusted) return
+            devtools.current += 1
+            toast.error("أدوات المطور ممنوعة في الامتحان، والمحاولة اتسجلت")
+        }
+        window.addEventListener("keydown", tools, { capture: true })
         return () => {
+            window.removeEventListener("keydown", tools, { capture: true })
             document.removeEventListener("visibilitychange", vis)
             window.removeEventListener("blur", left)
             window.removeEventListener("beforeunload", unload)
@@ -279,11 +296,11 @@ export function ExamRunner({ courseId, lessonId, title, description, duration, q
         setAnswers((a) => ({ ...a, [qid]: val }))
     }
 
-    const blockPaste = (qid: string) => {
-        const t = typing.current[qid] || { keys: 0, blocked: 0 }
-        typing.current[qid] = { ...t, blocked: t.blocked + 1 }
+    const blockPaste = (qid: string, script = false) => {
+        const t = typing.current[qid] || NO_TYPING
+        typing.current[qid] = script ? { ...t, script: t.script + 1 } : { ...t, blocked: t.blocked + 1 }
         setPasteWarn((n) => n + 1)
-        toast.error(NO_PASTE)
+        toast.error(script ? "الكتابة بكود ممنوعة، والمحاولة اتسجلت" : NO_PASTE)
     }
 
     const missing = questions.map((q, i) => ({ q, i })).filter(({ q }) => !answered(answers[q.id]) && !images[q.id]?.length)
@@ -399,7 +416,7 @@ export function ExamRunner({ courseId, lessonId, title, description, duration, q
                                 { icon: CheckCircle2, tone: "bg-muted/50", text: "إجاباتك بتتحفظ أول بأول. لو حصلت مشكلة افتح تاني وكمّل من مكانك." },
                                 { icon: MonitorSmartphone, tone: "bg-muted/50", text: "الامتحان مينفعش يتفتح على جهازين في نفس الوقت." },
                                 { icon: ShieldAlert, tone: "bg-rose-500/10 text-rose-700 dark:text-rose-300", text: "لو خرجت من صفحة الامتحان 3 مرات، الامتحان هيتقفل ويتسلّم لوحده." },
-                                { icon: FileText, tone: "bg-rose-500/10 text-rose-700 dark:text-rose-300", text: "في الأسئلة المقالية اللصق ممنوع. اكتب بنفسك، وأي إجابة متلصقة بتظهر للمدرس." },
+                                { icon: FileText, tone: "bg-rose-500/10 text-rose-700 dark:text-rose-300", text: "في الأسئلة المقالية اللصق ممنوع. اكتب بنفسك، وأي محاولة لصق أو تعديل في كود الصفحة بتظهر للمدرس." },
                                 { icon: Timer, tone: "bg-muted/50", text: "لما الوقت يخلص، الامتحان بيتسلّم تلقائياً بالإجابات المحفوظة." },
                             ].map((r, i) => (
                                 <div key={i} className={`flex items-start gap-3 rounded-xl p-3 text-sm leading-relaxed ${r.tone}`}>
@@ -501,8 +518,8 @@ export function ExamRunner({ courseId, lessonId, title, description, duration, q
                     </div>
 
                     {q.type === "essay" ? (
-                        <EssayBox key={q.id} value={answers[q.id] || ""} onChange={(v) => setAnswer(q.id, v)} onBlocked={() => blockPaste(q.id)} onTyped={(n) => {
-                            const t = typing.current[q.id] || { keys: 0, blocked: 0 }
+                        <EssayBox key={q.id} value={answers[q.id] || ""} onChange={(v) => setAnswer(q.id, v)} onBlocked={() => blockPaste(q.id)} onScript={() => blockPaste(q.id, true)} onTyped={(n) => {
+                            const t = typing.current[q.id] || NO_TYPING
                             typing.current[q.id] = { ...t, keys: t.keys + n }
                         }} flash={pasteWarn} extra={photoAllowed(q, type) ? (
                             <PhotoAnswer
@@ -638,7 +655,7 @@ function QuestionImage({ src }: { src: string }) {
 }
 
 /** Essay answer: typed text + equations (one string). Paste, drop and injected text are refused everywhere, the equation popup included. */
-function EssayBox({ value, onChange, onBlocked, onTyped, flash, extra }: { value: string; onChange: (v: string) => void; onBlocked: () => void; onTyped: (n: number) => void; flash: number; extra?: React.ReactNode }) {
+function EssayBox({ value, onChange, onBlocked, onScript, onTyped, flash, extra }: { value: string; onChange: (v: string) => void; onBlocked: () => void; onScript: () => void; onTyped: (n: number) => void; flash: number; extra?: React.ReactNode }) {
     const [shake, setShake] = useState(false)
     useEffect(() => {
         if (!flash) return
@@ -662,14 +679,14 @@ function EssayBox({ value, onChange, onBlocked, onTyped, flash, extra }: { value
                 placeholder="اكتب إجابتك بنفسك هنا..."
                 protect={onBlocked}
                 extra={extra}
-                renderText={(p) => <GuardedTextarea {...p} onBlocked={onBlocked} onTyped={onTyped} />}
+                renderText={(p) => <GuardedTextarea {...p} onBlocked={onBlocked} onScript={onScript} onTyped={onTyped} />}
             />
             <div className="text-[11px] text-muted-foreground">{plainText(value).trim().length} حرف</div>
         </div>
     )
 }
 
-function GuardedTextarea({ value, onChange, placeholder, first, onBlocked, onTyped }: TextBoxProps & { onBlocked: () => void; onTyped: (n: number) => void }) {
+function GuardedTextarea({ value, onChange, placeholder, first, onBlocked, onScript, onTyped }: TextBoxProps & { onBlocked: () => void; onScript: () => void; onTyped: (n: number) => void }) {
     const ref = useRef<HTMLTextAreaElement>(null)
     const cbs = useRef({ onBlocked, onTyped })
     cbs.current = { onBlocked, onTyped }
@@ -708,6 +725,11 @@ function GuardedTextarea({ value, onChange, placeholder, first, onBlocked, onTyp
             value={value}
             onChange={(e) => {
                 const v = e.target.value
+                // an event the browser didn't make itself comes from code run in the page, never from a keyboard
+                if (!e.nativeEvent.isTrusted) {
+                    onScript()
+                    return
+                }
                 // one input event adding a big chunk is never human typing (paste, script, autofill)
                 if (v.length - value.length > MAX_INPUT_JUMP) {
                     cbs.current.onBlocked()

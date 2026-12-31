@@ -172,11 +172,14 @@ export async function POST(request: Request) {
             if (body.typing && typeof body.typing === "object") {
                 for (const [qid, t] of Object.entries(body.typing as Record<string, any>).slice(0, 300)) {
                     if (!ID.test(qid)) continue;
-                    const prev = a.typing?.[qid] || { keys: 0, blocked: 0 };
+                    const old = a.typing?.[qid];
+                    const prev = { keys: old?.keys || 0, blocked: old?.blocked || 0, script: old?.script || 0 };
                     // counters only ever grow, the client sends deltas
-                    update[`typing.${qid}`] = { keys: prev.keys + Math.max(0, Math.min(5000, Number(t?.keys) || 0)), blocked: prev.blocked + Math.max(0, Math.min(50, Number(t?.blocked) || 0)) };
+                    update[`typing.${qid}`] = { keys: prev.keys + Math.max(0, Math.min(5000, Number(t?.keys) || 0)), blocked: prev.blocked + Math.max(0, Math.min(50, Number(t?.blocked) || 0)), script: prev.script + Math.max(0, Math.min(50, Number(t?.script) || 0)) };
                 }
             }
+            const tools = Math.max(0, Math.min(20, Math.floor(Number(body.devtools) || 0)));
+            if (tools) update.devtools = Math.min(99, (a.devtools || 0) + tools);
             if (action === "tab") update.tab_switches = (a.tab_switches || 0) + 1;
             await ref.update(update);
 

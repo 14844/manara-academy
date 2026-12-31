@@ -23,8 +23,7 @@ import {
     DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { motion, AnimatePresence } from "framer-motion"
-import { db } from "@/lib/firebase/config"
-import { doc, setDoc, serverTimestamp } from "firebase/firestore"
+import { useWatchTracker } from "@/components/courses/use-watch-tracker"
 
 // ── YouTube IFrame API types ──────────────────────────────────────────────────
 declare global {
@@ -74,7 +73,6 @@ interface SecureVideoPlayerProps {
     videoPath?: string
     userEmail?: string
     studentId?: string
-    startTime?: number
     /** Questions that pop up mid-video (public part only — answers are checked on the server). */
     questions?: VideoQuestion[]
 }
@@ -96,7 +94,6 @@ export function SecureVideoPlayer({
     lessonId,
     userEmail,
     studentId,
-    startTime = 0,
     questions = [],
 }: SecureVideoPlayerProps) {
     // ── Refs ─────────────────────────────────────────────────────────────────
@@ -108,6 +105,13 @@ export function SecureVideoPlayer({
     // الـ videoId يُخزّن في ref فقط - لا يدخل الـ React state ولا يُعرض في الـ DOM
     const ytVideoIdRef = useRef<string | null>(null)
     const srcSetRef = useRef(false)
+    /** where to continue from (loaded with the video link, used once) */
+    const resumeRef = useRef(0)
+    const watchOpened = useRef(false)
+    const tokenAt = useRef(0)
+    const [reload, setReload] = useState(0)
+    const [track, setTrack] = useState(false)
+    const watch = useWatchTracker(courseId, String(lessonId || ""), track)
 
     // ── State ─────────────────────────────────────────────────────────────────
     const [isPlaying, setIsPlaying] = useState(false)
@@ -125,8 +129,6 @@ export function SecureVideoPlayer({
     const [error, setError] = useState<string | null>(null)
     const [isBlocked, setIsBlocked] = useState(false)
     const [blockReason, setBlockReason] = useState("")
-    const [lastSavedTime, setLastSavedTime] = useState(0)
-    const [isInitialized, setIsInitialized] = useState(false)
     const [ytReady, setYtReady] = useState(false)
     const [ytPlayerReady, setYtPlayerReady] = useState(false)
     const [diagInfo, setDiagInfo] = useState<string>("")
@@ -168,7 +170,19 @@ export function SecureVideoPlayer({
                 url.searchParams.set("courseId", courseId)
                 url.searchParams.set("lessonId", lessonId)
 
-                const res = await fetch(url.toString(), { cache: 'no-store' })
+                const [res, saved] = await Promise.all([
+                    fetch(url.toString(), { cache: 'no-store' }),
+                    reload
+                        ? null
+                        : fetch(`/api/courses/watch?${new URLSearchParams({ courseId, lessonId: String(lessonId) })}`, { cache: "no-store" })
+                              .then((r) => (r.ok ? r.json() : null))
+                              .catch(() => null),
+                ])
+                tokenAt.current = Date.now()
+                if (saved) {
+                    resumeRef.current = Number(saved.position) || 0
+                    setTrack(!!saved.track)
+                }
                 if (!res.ok) {
                     const data = await res.json().catch(() => ({}))
                     setError(data.error || "لا يوجد فيديو متاح حالياً")
@@ -208,7 +222,7 @@ export function SecureVideoPlayer({
             }
         }
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [courseId, lessonId])
+    }, [courseId, lessonId, reload])
 
     // ══════════════════════════════════════════════════════════════════════════
     // 2. تحميل YouTube IFrame API وتهيئة المشغّل
@@ -253,7 +267,7 @@ export function SecureVideoPlayer({
                         showinfo: 0,
                         playsinline: 1,
                         enablejsapi: 1,
-                        start: Math.floor(startTime),
+                        start: Math.floor(resumeRef.current),
                     },
                     events: {
                         onReady: (e) => {
@@ -359,40 +373,26 @@ export function SecureVideoPlayer({
 
         // فيديوهات تقليدية (Direct/Drive)
         videoRef.current.src = directVideoUrl;
-        if (startTime > 0 && !isInitialized) {
-            videoRef.current.currentTime = startTime;
-            setIsInitialized(true);
-        }
-    }, [directVideoUrl, isLoading, videoType, startTime, isInitialized]);
+    }, [directVideoUrl, isLoading, videoType]);
 
     // ══════════════════════════════════════════════════════════════════════════
-    // 5. حفظ التقدم
+    // 5. نسبة المشاهدة ومكان الوقوف (السيرفر بيراجعها: src/lib/watch.ts)
     // ══════════════════════════════════════════════════════════════════════════
+    const { tick, pause: pauseWatch, send: sendWatch } = watch
     useEffect(() => {
-        if (!studentId || !lessonId || !isPlaying) return
-        const save = async () => {
-            if (Math.abs(currentTime - lastSavedTime) < 10) return
-            try {
-                await setDoc(
-                    doc(db, "video_progress", `${studentId}_${lessonId}`),
-                    {
-                        student_id: studentId,
-                        course_id: courseId,
-                        lesson_id: lessonId,
-                        current_time: currentTime,
-                        duration,
-                        updated_at: serverTimestamp(),
-                    },
-                    { merge: true }
-                )
-                setLastSavedTime(currentTime)
-            } catch (e) {
-                console.error("Error saving video progress:", e)
-            }
+        if (!(duration > 1)) return
+        // opens the record, so a lesson that was opened and never played shows as 0%
+        if (!watchOpened.current) {
+            watchOpened.current = true
+            tick(resumeRef.current || currentTime, duration)
+            sendWatch(true)
         }
-        const t = setTimeout(save, 1000)
-        return () => clearTimeout(t)
-    }, [currentTime, isPlaying, studentId, lessonId, courseId, lastSavedTime, duration])
+        if (isPlaying) tick(currentTime, duration)
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [currentTime, duration, isPlaying])
+    useEffect(() => {
+        if (!isPlaying && watchOpened.current) pauseWatch()
+    }, [isPlaying, pauseWatch])
 
     // ══════════════════════════════════════════════════════════════════════════
     // 6. حمايات Anti-Capture الشاملة
@@ -805,14 +805,27 @@ export function SecureVideoPlayer({
                     <video
                         ref={videoRef}
                         className={`w-full h-full object-contain transition-all duration-75 ${isBlocked ? "opacity-0 blur-3xl scale-110 pointer-events-none" : "opacity-100"}`}
-                        onTimeUpdate={() => videoRef.current && setCurrentTime(videoRef.current.currentTime)}
-                        onLoadedMetadata={() => videoRef.current && setDuration(videoRef.current.duration)}
+                        // a video that failed or is being replaced reports 0: keep the last real position
+                        onTimeUpdate={(e) => e.currentTarget.readyState > 0 && setCurrentTime(e.currentTarget.currentTime)}
+                        onLoadedMetadata={(e) => {
+                            const v = e.currentTarget
+                            if (resumeRef.current > 0 && resumeRef.current < v.duration) v.currentTime = resumeRef.current
+                            setDuration(v.duration)
+                            if (reload) v.play().catch(() => {})
+                        }}
                         onPlay={() => setIsPlaying(true)}
                         onPause={() => setIsPlaying(false)}
                         onClick={togglePlay}
                         onDoubleClick={toggleFullscreen}
                         onError={(e) => {
                             const video = e.currentTarget;
+                            // the secure link lives 15 minutes: on a longer lesson get a new one and carry on from the same second
+                            if (Date.now() - tokenAt.current > 10 * 60_000) {
+                                resumeRef.current = currentTime;
+                                setIsPlaying(false);
+                                setReload((n) => n + 1);
+                                return;
+                            }
                             const hvcSupport = video.canPlayType('video/mp4; codecs="hvc1"');
                             const avcSupport = video.canPlayType('video/mp4; codecs="avc1"');
                             
