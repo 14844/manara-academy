@@ -12,7 +12,7 @@ export default function RefundPage() {
                     </div>
                     <div>
                         <h1 className="text-3xl font-bold text-foreground">سياسة الاسترجاع والإلغاء</h1>
-                        <p className="text-muted-foreground mt-1">آخر تحديث: {new Date().toLocaleDateString('ar-EG')}</p>
+                        <p className="text-muted-foreground mt-1">آخر تحديث: ٣ أبريل ٢٠٢٦</p>
                     </div>
                 </div>
 
