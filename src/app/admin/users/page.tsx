@@ -17,6 +17,7 @@ import {
     School,
     ShieldCheck,
     FileSignature,
+    Download,
     Search,
     Loader2,
     Wallet,
@@ -40,6 +41,7 @@ import { auth } from "@/lib/firebase/config"
 import { logActivity, type ActivityLogInput } from "@/lib/activity-logger"
 import { TablePageSkeleton } from "@/components/skeletons"
 import { useAdminRole } from "@/components/admin/admin-role-context"
+import { AGREEMENT_VERSION } from "@/lib/teacher-agreement"
 import { getRoleLabel, isBackofficeRole, ROLE_LABELS, type UserRole } from "@/lib/permissions"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { DEFAULT_PLAN_ID, PLANS, formatRate, isPlanId, type PlanId } from "@/lib/plans"
@@ -705,13 +707,9 @@ function UserCard({ user, onApprove, onReject, onRecharge, onWithdraw, onResetDe
                                         <div className="flex items-center gap-2">
                                             <FileSignature className="h-3.5 w-3.5" />
                                             {user.agreement ? (
-                                                isAdmin ? (
-                                                    <a href={`/teacher-agreement/copy?user=${user.id}`} target="_blank" rel="noreferrer" className="font-medium text-emerald-700 underline underline-offset-4 dark:text-emerald-400">
-                                                        وافق على الاتفاقية {new Date(user.agreement.accepted_at).toLocaleDateString("ar-EG")}
-                                                    </a>
-                                                ) : (
-                                                    <span className="text-emerald-700 dark:text-emerald-400">وافق على الاتفاقية</span>
-                                                )
+                                                <span className={user.agreement.version === AGREEMENT_VERSION ? "text-emerald-700 dark:text-emerald-400" : "text-amber-700 dark:text-amber-400"}>
+                                                    {user.agreement.version === AGREEMENT_VERSION ? "وافق على الاتفاقية" : "وافق على نسخة قديمة"} {new Date(user.agreement.accepted_at).toLocaleDateString("ar-EG")}
+                                                </span>
                                             ) : (
                                                 <span className="text-amber-700 dark:text-amber-400">لسه ما وافقش على الاتفاقية</span>
                                             )}
@@ -751,6 +749,20 @@ function UserCard({ user, onApprove, onReject, onRecharge, onWithdraw, onResetDe
                                     ))}
                                 </SelectContent>
                             </Select>
+                        )}
+                        {user.role === 'instructor' && isAdmin && user.agreement && (
+                            <>
+                                <Button variant="secondary" size="sm" className="h-9 w-full gap-2 font-bold" asChild>
+                                    <a href={`/teacher-agreement/copy?user=${user.id}`} target="_blank" rel="noreferrer">
+                                        <FileSignature className="h-4 w-4" /> راجع العقد
+                                    </a>
+                                </Button>
+                                <Button variant="secondary" size="sm" className="h-9 w-full gap-2 font-bold" asChild>
+                                    <a href={`/api/teacher-agreement?pdf=1&user=${user.id}`} download>
+                                        <Download className="h-4 w-4" /> نزّل العقد PDF
+                                    </a>
+                                </Button>
+                            </>
                         )}
                         {user.role === 'instructor' && (
                             <>

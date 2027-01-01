@@ -237,7 +237,7 @@ export default function InstructorSettingsPage() {
                         </div>
                     </div>
                     <a href="/teacher-agreement/copy" target="_blank" rel="noreferrer" className="inline-block text-sm font-bold underline underline-offset-4">
-                        افتح نسختك من اتفاقية المدرس
+                        افتح عقدك مع المنصة
                     </a>
                 </CardContent>
             </Card>

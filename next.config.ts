@@ -16,6 +16,8 @@ const cspHeader = `
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
+  // the contract PDF reads its font files at run time
+  outputFileTracingIncludes: { "/api/teacher-agreement": ["./src/assets/fonts/*.woff"] },
   images: {
     remotePatterns: [
       {

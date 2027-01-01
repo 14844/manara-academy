@@ -6,6 +6,7 @@ import { logServerActivity } from "@/lib/server-activity-logger";
 import { getRoleLabel, hasPermission, isBackofficeRole, STAFF_ROLES, type Permission, type UserRole } from "@/lib/permissions";
 // Redaction lives in a lib module: Next.js route files may only export HTTP handlers / route config.
 import { redactUserForRole } from "@/lib/user-redaction";
+import { AGREEMENT_VERSION } from "@/lib/teacher-agreement";
 
 /** Account statuses a non-admin staff member may set. */
 const STAFF_ALLOWED_STATUSES = ["approved", "active", "pending", "rejected", "suspended", "blocked"];
@@ -229,8 +230,8 @@ export async function POST(request: Request) {
             if (["approved", "active"].includes(status)) {
                 const [pub, priv] = await adminDb.getAll(adminDb.doc(`profiles/${userId}`), adminDb.doc(`profiles_private/${userId}`));
                 const now = priv.data()?.status || "pending";
-                if (pub.data()?.role === "instructor" && !priv.data()?.agreement && ["pending", "rejected"].includes(now)) {
-                    return NextResponse.json({ error: "المدرس لسه ما وافقش على الاتفاقية. هتظهرله أول ما يدخل حسابه." }, { status: 409 });
+                if (pub.data()?.role === "instructor" && priv.data()?.agreement?.version !== AGREEMENT_VERSION && ["pending", "rejected"].includes(now)) {
+                    return NextResponse.json({ error: "المدرس لسه ما وافقش على الاتفاقية الحالية. هتظهرله أول ما يدخل حسابه." }, { status: 409 });
                 }
             }
             await adminDb.doc(`profiles_private/${userId}`).set({
