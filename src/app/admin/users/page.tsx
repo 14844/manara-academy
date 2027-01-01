@@ -16,6 +16,7 @@ import {
     GraduationCap,
     School,
     ShieldCheck,
+    FileSignature,
     Search,
     Loader2,
     Wallet,
@@ -625,6 +626,8 @@ function StatCard({ title, value, icon: Icon, color }: any) {
 }
 
 function UserCard({ user, onApprove, onReject, onRecharge, onWithdraw, onResetDevices, onToggleVerify, onChangeRole, showWallet, showContact, planInfo }: any) {
+    // changing roles is admin only, and so is opening the signed copy (the API checks again)
+    const isAdmin = !!onChangeRole
     const avatarUrl = user.photoURL || user.avatar_url || `https://api.dicebear.com/7.x/avataaars/svg?seed=${user.full_name || user.id}`
 
     return (
@@ -698,6 +701,20 @@ function UserCard({ user, onApprove, onReject, onRecharge, onWithdraw, onResetDe
                                             <User className="h-3.5 w-3.5" />
                                             التخصص: {user.specialty}
                                             {user.is_verified && <Badge variant="outline" className="text-blue-600 border-blue-200 bg-blue-50 text-[10px]">موثق</Badge>}
+                                        </div>
+                                        <div className="flex items-center gap-2">
+                                            <FileSignature className="h-3.5 w-3.5" />
+                                            {user.agreement ? (
+                                                isAdmin ? (
+                                                    <a href={`/teacher-agreement/copy?user=${user.id}`} target="_blank" rel="noreferrer" className="font-medium text-emerald-700 underline underline-offset-4 dark:text-emerald-400">
+                                                        وافق على الاتفاقية {new Date(user.agreement.accepted_at).toLocaleDateString("ar-EG")}
+                                                    </a>
+                                                ) : (
+                                                    <span className="text-emerald-700 dark:text-emerald-400">وافق على الاتفاقية</span>
+                                                )
+                                            ) : (
+                                                <span className="text-amber-700 dark:text-amber-400">لسه ما وافقش على الاتفاقية</span>
+                                            )}
                                         </div>
                                         {planInfo && (
                                             <div className="flex items-center gap-2">

@@ -46,7 +46,7 @@ export function Faq({ items }: { items: { q: string; a: React.ReactNode }[] }) {
 const COLUMNS: { title: string; links: [string, string][] }[] = [
     { title: "المنصة", links: [["/", "للمدرسين"], ["/students", "للطلاب"], ["/courses", "الكورسات"], ["/labs", "المختبرات"], ["/about", "عن المنصة"]] },
     { title: "حسابك", links: [["/login", "تسجيل الدخول"], ["/signup?role=instructor", "حساب مدرس"], ["/signup", "حساب طالب"], ["/help", "مركز المساعدة"], ["/faq", "الأسئلة الشائعة"]] },
-    { title: "القواعد", links: [["/terms", "الشروط والأحكام"], ["/privacy", "سياسة الخصوصية"], ["/refund", "سياسة الاسترجاع"]] },
+    { title: "القواعد", links: [["/terms", "الشروط والأحكام"], ["/teacher-agreement", "اتفاقية المدرس"], ["/privacy", "سياسة الخصوصية"], ["/refund", "سياسة الاسترجاع"]] },
 ]
 
 export function SiteFooter() {

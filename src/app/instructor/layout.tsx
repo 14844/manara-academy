@@ -62,6 +62,8 @@ const sidebarItems = [
 ]
 
 import { StatusGuard } from "@/components/auth/status-guard"
+import { AgreementScreen } from "@/components/instructor/agreement"
+import { AGREEMENT_VERSION } from "@/lib/teacher-agreement"
 import { OnboardingGate } from "@/components/instructor/onboarding-gate"
 import { TeacherProvider } from "@/components/instructor/teacher-context"
 import { canOpenTeacherPage, type TeacherMe } from "@/lib/team-departments"
@@ -75,6 +77,7 @@ export default function InstructorLayout({
     const pathname = usePathname()
     const [isLoading, setIsLoading] = useState(true)
     const [me, setMe] = useState<TeacherMe | null>(null)
+    const [agreed, setAgreed] = useState(true)
     const [stopped, setStopped] = useState<string | null>(null)
     const [isSheetOpen, setIsSheetOpen] = useState(false)
 
@@ -87,11 +90,12 @@ export default function InstructorLayout({
 
             // Verify instructor role in Firestore
             const docRef = doc(db, "profiles", user.uid)
-            const docSnap = await getDoc(docRef)
+            const [docSnap, own] = await Promise.all([getDoc(docRef), getDoc(doc(db, "profiles_private", user.uid)).catch(() => null)])
 
             const profile = docSnap.exists() ? docSnap.data() : null
             if (profile?.role === 'instructor') {
                 const name = profile.full_name || ""
+                if (own?.exists()) setAgreed(own.data().agreement?.version === AGREEMENT_VERSION)
                 setMe({ uid: user.uid, name, isOwner: true, instructorId: user.uid, instructorName: name, departments: [] })
             } else if (profile?.role === 'teacher_assistant') {
                 // the server says which teacher and departments; a paused member gets a clear message instead of the area
@@ -137,6 +141,13 @@ export default function InstructorLayout({
         )
     }
     if (!me) return null
+    if (me.isOwner && !agreed && pathname !== "/instructor/withdrawals") {
+        return (
+            <StatusGuard>
+                <AgreementScreen onAccepted={() => setAgreed(true)} />
+            </StatusGuard>
+        )
+    }
 
     const items = me.isOwner ? sidebarItems : sidebarItems.filter((i) => canOpenTeacherPage(i.href, me.departments))
     const allowed = me.isOwner || canOpenTeacherPage(pathname || "/instructor", me.departments)

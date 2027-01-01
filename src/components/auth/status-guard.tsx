@@ -17,7 +17,7 @@ export function getLabsNext(): string | null {
 }
 
 const PUBLIC_PATHS = [
-    "/", "/login", "/signup", "/forgot-password", "/reset-password", "/about", "/faq", "/terms", "/privacy", "/refund", "/students",
+    "/", "/login", "/signup", "/forgot-password", "/reset-password", "/about", "/faq", "/terms", "/teacher-agreement", "/privacy", "/refund", "/students",
 ]
 
 /** Pages a signed-out visitor may open. Everything else needs an account. */
@@ -142,8 +142,8 @@ export function StatusGuard({ children }: { children: React.ReactNode }) {
                     if (status === 'pending' && !isBackofficeRole(role)) {
                         // Not-yet-approved accounts may use the virtual labs (and ONLY the labs).
                         const labsNext = getLabsNext()
-                        if (path.startsWith('/labs')) {
-                            // allowed
+                        if (path.startsWith('/labs') || path === '/teacher-agreement' || path === '/teacher-agreement/copy') {
+                            // allowed (a teacher may read the agreement and his copy before activation)
                         } else if ((path === '/login' || path === '/signup') && labsNext) {
                             router.push(labsNext);
                         } else if (path !== '/pending-approval') {

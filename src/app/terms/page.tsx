@@ -1,5 +1,7 @@
 import { Navbar } from "@/components/navbar"
 import { Scale } from "lucide-react"
+import Link from "next/link"
+import { TERMS_VERSION } from "@/lib/teacher-agreement"
 
 export default function TermsPage() {
     return (
@@ -12,7 +14,7 @@ export default function TermsPage() {
                     </div>
                     <div>
                         <h1 className="text-3xl font-bold text-foreground">الشروط والأحكام</h1>
-                        <p className="text-muted-foreground mt-1">آخر تحديث: {new Date().toLocaleDateString('ar-EG')}</p>
+                        <p className="text-muted-foreground mt-1">آخر تحديث: {new Date(TERMS_VERSION).toLocaleDateString('ar-EG', { dateStyle: "long" })}</p>
                     </div>
                 </div>
 
@@ -34,7 +36,8 @@ export default function TermsPage() {
 
                     <section>
                         <h2 className="text-xl font-bold text-foreground mb-4">4. التزامات المعلم والإدارة المالية</h2>
-                        <p>يلتزم العميل بتقديم محتوى تعليمي هادف ومناسب للثقافة العليمة. يتم احتساب أرباح المعلمين بشفافية تامة من خلال نسبة مقطوعة يتم الاتفاق عليها مسبقاً لحساب المنصة مقابل تقديم خدمات الاستضافة، البث المباشر، والحماية. يحق للمنصة تعديل أسعار الخدمة مستقبلاً مع إخطار المعلمين بفترة زمنية محددة مسبقاً.</p>
+                        <p>يلتزم العميل بتقديم محتوى تعليمي هادف ومناسب للثقافة العليمة. يتم احتساب أرباح المعلمين بشفافية تامة من خلال نسبة مقطوعة يتم الاتفاق عليها مسبقاً لحساب المنصة مقابل تقديم خدمات الاستضافة وعرض الفيديوهات والحماية. يحق للمنصة تعديل أسعار الخدمة مستقبلاً مع إخطار المعلمين بفترة زمنية محددة مسبقاً.</p>
+                        <p>تفاصيل العمولة والسحب والاسترجاع وملكية المحتوى موجودة في <Link href="/teacher-agreement" className="font-bold text-foreground underline underline-offset-4">اتفاقية المدرس</Link>، ويوافق عليها المعلم قبل تفعيل حسابه. ولو اختلف نصها مع الشروط دي، يُعمل بنص الاتفاقية.</p>
                     </section>
 
                     <section>

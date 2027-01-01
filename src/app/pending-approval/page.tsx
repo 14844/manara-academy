@@ -7,14 +7,38 @@ import Link from "next/link"
 import { signOut } from "firebase/auth"
 import { auth } from "@/lib/firebase/config"
 import { useRouter } from "next/navigation"
+import { useEffect, useState } from "react"
+import { AgreementForm } from "@/components/instructor/agreement"
 
 export default function PendingApprovalPage() {
     const router = useRouter()
+    // a teacher accepts the agreement here first; the admin can't activate the account before it
+    const [state, setState] = useState<{ teacher: boolean; accepted: boolean } | null>(null)
+    useEffect(() => {
+        fetch("/api/teacher-agreement", { cache: "no-store" })
+            .then((r) => (r.ok ? r.json() : null))
+            .then((d) => d && setState(d))
+            .catch(() => {})
+    }, [])
 
     const handleSignOut = async () => {
         await signOut(auth)
         await fetch('/api/auth/session', { method: 'DELETE' })
         router.push("/login")
+    }
+
+    if (state?.teacher && !state.accepted) {
+        return (
+            <div className="flex min-h-screen flex-col font-arabic">
+                <Navbar />
+                <main className="flex-1 px-4 pb-28 pt-8">
+                    <p className="mx-auto mb-4 max-w-3xl text-sm text-muted-foreground">حسابك اتعمل. فاضل توافق على الاتفاقية، وبعدها الإدارة تراجع الحساب وتفعّله.</p>
+                    <AgreementForm onAccepted={() => setState({ teacher: true, accepted: true })}>
+                        <Button variant="ghost" className="h-11 rounded-xl text-muted-foreground" onClick={handleSignOut}>تسجيل الخروج</Button>
+                    </AgreementForm>
+                </main>
+            </div>
+        )
     }
 
     return (
@@ -30,7 +54,9 @@ export default function PendingApprovalPage() {
                     <div className="space-y-4">
                         <h1 className="text-3xl font-black text-foreground">أهلاً بيك في المنارة 👋</h1>
                         <p className="text-muted-foreground leading-relaxed">
-                            حسابك اتعمل! لحد ما الإدارة تفعّل باقي مميزات المنصة، تقدر تدخل المعامل الافتراضية وتجرّب كل التجارب دلوقتي.
+                            {state?.teacher
+                                ? "موافقتك على الاتفاقية اتسجلت. الإدارة بتراجع حسابك دلوقتي وهتفعّله."
+                                : "حسابك اتعمل! لحد ما الإدارة تفعّل باقي مميزات المنصة، تقدر تدخل المعامل الافتراضية وتجرّب كل التجارب دلوقتي."}
                         </p>
                     </div>
 
@@ -44,9 +70,15 @@ export default function PendingApprovalPage() {
                     </div>
 
                     <div className="flex flex-col gap-3">
-                        <Button size="lg" className="w-full gap-2 font-bold" asChild>
-                            <Link href="/labs"><FlaskConical className="h-5 w-5" />ادخل المعامل الافتراضية</Link>
-                        </Button>
+                        {state?.teacher ? (
+                            <Button size="lg" variant="secondary" className="w-full font-bold" asChild>
+                                <Link href="/teacher-agreement/copy" target="_blank">افتح نسختك من الاتفاقية</Link>
+                            </Button>
+                        ) : (
+                            <Button size="lg" className="w-full gap-2 font-bold" asChild>
+                                <Link href="/labs"><FlaskConical className="h-5 w-5" />ادخل المعامل الافتراضية</Link>
+                            </Button>
+                        )}
                         <Button variant="outline" className="w-full gap-2" onClick={handleSignOut}>
                             <LogOut className="h-4 w-4" />
                             تسجيل الخروج والعودة لاحقاً

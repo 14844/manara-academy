@@ -225,6 +225,14 @@ export async function POST(request: Request) {
             if (!isAdmin && (typeof status !== "string" || !STAFF_ALLOWED_STATUSES.includes(status))) {
                 return NextResponse.json({ error: "Invalid status" }, { status: 400 });
             }
+            // a new teacher is activated only after accepting the agreement (accounts that were active before are not affected)
+            if (["approved", "active"].includes(status)) {
+                const [pub, priv] = await adminDb.getAll(adminDb.doc(`profiles/${userId}`), adminDb.doc(`profiles_private/${userId}`));
+                const now = priv.data()?.status || "pending";
+                if (pub.data()?.role === "instructor" && !priv.data()?.agreement && ["pending", "rejected"].includes(now)) {
+                    return NextResponse.json({ error: "المدرس لسه ما وافقش على الاتفاقية. هتظهرله أول ما يدخل حسابه." }, { status: 409 });
+                }
+            }
             await adminDb.doc(`profiles_private/${userId}`).set({
                 status,
                 updated_at: now,

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { adminAuth, adminDb } from "@/lib/firebase/admin";
 import { DEFAULT_PLAN_ID } from "@/lib/plans";
+import { TERMS_VERSION } from "@/lib/teacher-agreement";
 import { computeDeviceBinding } from "@/lib/device-binding";
 import { errorText, logServerActivity } from "@/lib/server-activity-logger";
 import { HEARD_FROM, STUDENT_RANGES } from "@/lib/instructor-onboarding";
@@ -28,6 +29,7 @@ export async function POST(request: Request) {
             teachingMode,
             governorate,
             deviceId,
+            acceptTerms,
         } = body;
         const pick = (v: unknown, list: readonly { id: string }[]) => (typeof v === "string" && list.some((x) => x.id === v) ? v : null);
 
@@ -124,6 +126,8 @@ export async function POST(request: Request) {
             ...(safeRole === "instructor" ? { heard_from: pick(heardFrom, HEARD_FROM) } : { student_heard_from: pick(heardFrom, STUDENT_HEARD_FROM) }),
             student_id: studentId,
             status: "pending",
+            // the signup checkbox (terms of use + privacy)
+            ...(acceptTerms === true ? { terms: { version: TERMS_VERSION, accepted_at: now } } : {}),
             wallet_balance: 0,
             // Store only the server-bound device id (same binding as /api/auth/session), never the raw client id
             active_devices: typeof deviceId === "string" && deviceId.trim()

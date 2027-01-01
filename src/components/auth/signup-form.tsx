@@ -276,6 +276,7 @@ export function SignupForm({ onSuccess, studentOnly }: { onSuccess?: () => void;
                     studentsRange: values.role === "instructor" ? values.studentsRange || null : null,
                     heardFrom: values.heardFrom || null,
                     deviceId,
+                    acceptTerms: values.acceptPolicies === true,
                 }),
             })
 
