@@ -7,9 +7,11 @@ import Link from "next/link"
 import { auth } from "@/lib/firebase/config"
 import { signOut } from "firebase/auth"
 import { Navbar } from "@/components/navbar"
+import { useSupportSettings } from "@/hooks/use-support-settings"
 
 export default function RestrictedAccessPage() {
     const searchParams = useSearchParams()
+    const { settings } = useSupportSettings()
     const reason = searchParams.get('reason')
     const courseId = searchParams.get('courseId')
 
@@ -35,22 +37,23 @@ export default function RestrictedAccessPage() {
                         </h1>
                         <p className="text-muted-foreground font-medium leading-relaxed">
                             {reason === 'account'
-                                ? "تم حظر حسابك من قبل الإدارة. يرجى التواصل مع الدعم الفني لتفعيل الحساب أو معرفة الأسباب."
+                                ? "إدارة المنصة وقفت حسابك. كورساتك ورصيدك زي ما هم. كلّم الدعم علشان يراجع الموضوع معاك."
                                 : "عذراً، يبدو أنك لم تعد مشتركاً في هذا الكورس أو تم استبعادك منه. للتفعيل، يرجى التواصل مع المسؤول."
                             }
                         </p>
                     </div>
 
                     <div className="flex flex-col gap-3">
-                        <Button className="h-12 text-lg gap-2 font-bold" asChild>
-                            <Link href="https://wa.me/201017333215" target="_blank">
-                                <MessageSquare className="h-5 w-5" />
-                                تواصل مع الدعم الفني
-                            </Link>
+                        <Button
+                            className="h-12 text-lg gap-2 font-bold"
+                            onClick={() => window.dispatchEvent(new CustomEvent("manara:support", { detail: { category: reason === "account" ? "account" : "enrollment" } }))}
+                        >
+                            <MessageSquare className="h-5 w-5" />
+                            كلّم دعم المنصة
                         </Button>
 
                         <p className="text-xs text-muted-foreground font-bold italic">
-                            أو <a href="https://mail.google.com/mail/?view=cm&fs=1&to=manaraacademyplatform@gmail.com" target="_blank" className="text-primary hover:underline">مراسلتنا عبر البريد (Gmail)</a>
+                            أو <a href={`https://wa.me/${settings.phone}`} target="_blank" className="text-primary hover:underline">واتساب</a> أو <a href={`https://mail.google.com/mail/?view=cm&fs=1&to=${settings.email}`} target="_blank" className="text-primary hover:underline">مراسلتنا عبر البريد (Gmail)</a>
                         </p>
 
                         <Button variant="outline" className="h-12 gap-2 font-bold" onClick={handleSignOut}>

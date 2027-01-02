@@ -1,0 +1,253 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Helper functions
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function getUserRole() {
+      return request.auth.token.get('role', null) != null
+        ? request.auth.token.role
+        : get(/databases/$(database)/documents/profiles/$(request.auth.uid)).data.role;
+    }
+
+    function isAdmin() {
+      // 'av' is put in the token only by our login page, after its second step (src/lib/admin-code.ts)
+      return isAuthenticated() &&
+        request.auth.token.get('av', false) == true &&
+        get(/databases/$(database)/documents/profiles/$(request.auth.uid)).data.role == 'admin';
+    }
+
+    // ===== Staff roles (RBAC) — mirror of src/lib/permissions.ts =====
+    // Staff accounts are set manually: profiles/{uid}.role = one of the roles below,
+    // and profiles_private/{uid}.status = 'active'. A suspended/blocked staff account loses access.
+    function hasStaffRole(roles) {
+      return isAuthenticated() && getUserRole() in roles && isAccountActive();
+    }
+
+    function isBackoffice() {
+      return isAdmin() || hasStaffRole(['support_team', 'finance_manager', 'marketing_team', 'content_reviewer']);
+    }
+
+    function isFinance() {
+      return hasStaffRole(['finance_manager']);
+    }
+
+    function isMarketing() {
+      return hasStaffRole(['marketing_team']);
+    }
+
+    function isAccountActive() {
+      return isAuthenticated() && (
+        // profiles_private.status is the only source, so blocking an account closes this at once
+        isAdmin() ||
+        get(/databases/$(database)/documents/profiles_private/$(request.auth.uid)).data.status in ['active', 'approved']
+      );
+    }
+
+    // Profiles (PUBLIC fields only): full_name, avatar_url, bio, specialty, role, is_verified, grade_level, school_name, created_at, updated_at
+    // get: any authenticated user. list: admin only.
+    // Client create/update forbidden (handled by server).
+    match /profiles/{userId} {
+      allow get: if isAuthenticated();
+      allow list: if isBackoffice();
+      allow create: if false;
+      // the photo is saved by /api/profile/me, which accepts only a picture this account uploaded
+      allow update: if false;
+      allow delete: if isAdmin();
+    }
+
+    // Profiles Private (SENSITIVE fields): email, phone, parent_phone, wallet_balance,
+    // active_devices, active_session_id, status, student_id
+    // Only the owner or admin can read (contains contact data, sessions, wallet_balance).
+    // Staff (support/finance) get the subset they're allowed through /api/admin/users,
+    // which strips fields per permission. All writes are server-side only.
+    match /profiles_private/{userId} {
+      allow get: if isOwner(userId) || isAdmin();
+      allow list: if isAdmin();
+      allow write: if false;
+    }
+
+    // Enrollments: Readable by student, course instructor, or admin.
+    // Progress update NOT allowed from client (must go through /api/courses/progress).
+    // Delete allowed for admin. Writes/purchases are server-side.
+    match /enrollments/{enrollmentId} {
+      allow get: if isAuthenticated() && (
+        resource == null ||
+        resource.data.student_id == request.auth.uid ||
+        resource.data.instructor_id == request.auth.uid ||
+        isAdmin() || isFinance() || isMarketing()
+      );
+      allow list: if isAuthenticated() && (
+        resource.data.student_id == request.auth.uid ||
+        resource.data.instructor_id == request.auth.uid ||
+        isAdmin() || isFinance() || isMarketing()
+      );
+      allow update: if isAdmin();
+      allow delete: if isAdmin();
+      allow create: if false;
+    }
+
+    // Transactions: Strictly read-only for participants and admin. Writes are server-side.
+    // (Single canonical rule defined below with course_orders)
+    match /transactions/{txId} {
+      allow read: if isAuthenticated() && (
+        resource.data.student_id == request.auth.uid ||
+        resource.data.instructor_id == request.auth.uid ||
+        isAdmin() || isFinance()
+      );
+      allow write: if false;
+    }
+
+    // Wallet requests: Student can read own; admin/finance read & manage. Client create blocked (server only).
+    match /wallet_requests/{requestId} {
+      allow read: if isAuthenticated() && (
+        resource.data.student_id == request.auth.uid || isAdmin() || isFinance()
+      );
+      allow create: if false;
+      // All status changes go through /api/admin/payments/* (transactional + logged).
+      allow update: if false;
+      allow delete: if isAdmin();
+    }
+
+    // Withdrawal requests: Instructor can read own. Admin/finance read & manage status.
+    // Client create forbidden — withdrawals only via /api/instructor/withdrawals/request.
+    match /withdrawal_requests/{requestId} {
+      allow read: if isAuthenticated() && (
+        resource.data.instructor_id == request.auth.uid || isAdmin() || isFinance()
+      );
+      allow create: if false;
+      // All status changes go through /api/admin/withdrawals/* (transactional + logged).
+      allow update: if false;
+      allow delete: if isAdmin();
+    }
+
+    // Coupons: Read restricted to coupon owner and admin.
+    // Writes: only /api/admin/coupons and /api/instructor/coupons (checked + logged).
+    match /coupons/{couponId} {
+      allow read: if isAuthenticated() && (resource.data.instructor_id == request.auth.uid || isAdmin() || isMarketing());
+      allow write: if false;
+    }
+
+    // Refund locks: Internal server-only collection for idempotent refund processing.
+    match /refund_locks/{lockId} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+
+    // Courses: a published course shows its outline to everyone (title, lesson names); what is inside the lessons is in
+    // /private, server only. An unpublished one: its teacher, the platform team, and students already in it. Created, edited and reviewed only through the server (checked + logged).
+    match /courses/{courseId} {
+      allow get: if resource == null || resource.data.status == 'approved' || (isAuthenticated() && (
+        resource.data.instructor_id == request.auth.uid || isBackoffice() ||
+        exists(/databases/$(database)/documents/enrollments/$(request.auth.uid + '_' + courseId))
+      ));
+      allow list: if resource.data.status == 'approved' || (isAuthenticated() && (
+        resource.data.instructor_id == request.auth.uid || isBackoffice()
+      ));
+      allow create, update: if false;
+      allow delete: if isAuthenticated() && (
+        isAdmin() || (
+          resource.data.instructor_id == request.auth.uid &&
+          (!('students_count' in resource.data) || resource.data.students_count == 0) &&
+          (!('total_sales' in resource.data) || resource.data.total_sales == 0)
+        )
+      );
+
+      // Private media: strictly server-side only
+      match /private/{docId} {
+        allow read, write: if false;
+      }
+    }
+
+    // Submissions: All creates go through /api/courses/exams/submit. Instructors/admin read and grade.
+    match /submissions/{subId} {
+      allow read: if isAuthenticated() && (
+        resource.data.student_id == request.auth.uid ||
+        resource.data.instructor_id == request.auth.uid ||
+        isAdmin()
+      );
+      allow create: if false;
+      // Grading goes through /api/instructor/exams/grade, which works the score out itself
+      allow update: if false;
+      allow delete: if isAdmin();
+    }
+
+    // Video progress: Student reads his own; admin can read. Writes only through the server.
+    match /video_progress/{progressId} {
+      allow get: if isAuthenticated() && (
+        resource == null ||
+        resource.data.student_id == request.auth.uid ||
+        isAdmin()
+      );
+      allow list: if isAuthenticated() && (
+        resource.data.student_id == request.auth.uid ||
+        isAdmin()
+      );
+      allow write: if false;
+    }
+
+    // Parent Reports: Access via token through server route /api/reports/[token].
+    // Authenticated access restricted to report owner instructor, student, or admin.
+    // Writes only through the server.
+    match /parent_reports/{reportId} {
+      allow read: if isAuthenticated() && (
+        resource.data.instructor_id == request.auth.uid ||
+        resource.data.student_id == request.auth.uid ||
+        isAdmin()
+      );
+      allow write: if false;
+    }
+
+    // Report Schedules: Only the instructor who owns the schedule AND the course, or admin.
+    match /report_schedules/{scheduleId} {
+      allow read: if isAuthenticated() && (
+        resource.data.instructor_id == request.auth.uid || isAdmin()
+      );
+      // Writes only via /api/instructor/reports/schedule (enforces plan + course ownership)
+      allow create, update: if isAdmin();
+      allow delete: if isAuthenticated() && (
+        resource.data.instructor_id == request.auth.uid || isAdmin()
+      );
+    }
+
+    // Internal activity logs: Admin reads. Client create BLOCKED — must go through /api/logs/record.
+    match /activity_logs/{logId} {
+      allow read: if isAdmin();
+      allow create: if false;
+      allow update, delete: if false;
+    }
+
+    // System configurations: Only settings/support is publicly readable; rest require admin.
+    match /settings/{settingId} {
+      allow read: if settingId == 'support' || isAdmin();
+      allow write: if isAdmin();
+    }
+
+    match /system/{docId} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+
+    // Course Orders: Student or instructor can read their own; admin can read.
+    match /course_orders/{orderId} {
+      allow read: if isAuthenticated() && (
+        resource.data.student_id == request.auth.uid ||
+        resource.data.instructor_id == request.auth.uid ||
+        isAdmin()
+      );
+      allow write: if false; // Server only
+    }
+
+    // Default deny for everything else
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
