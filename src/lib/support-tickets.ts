@@ -1,5 +1,6 @@
 import { adminDb } from "@/lib/firebase/admin";
 import { logServerActivity } from "@/lib/server-activity-logger";
+import { accountsByPhone, accountState } from "@/lib/account-block";
 import { categoryLabel, type Intake, type TicketStatus } from "@/lib/ticket-categories";
 
 /**
@@ -88,6 +89,9 @@ export async function createTicket(key: string, opts: { intake: Intake; userId: 
     const firstUser = messages.find((m) => m.role === "user")?.text || "";
     const lastUser = [...messages].reverse().find((m) => m.role === "user")?.text || "";
     const number = await nextNumber();
+    const state = opts.userId ? await accountState(opts.userId).catch(() => null) : null;
+    // a visitor: does the number belong to an account? shown to platform support as a hint, not a proof
+    const sameNumber = opts.userId ? [] : await accountsByPhone(opts.intake.phone).catch(() => []);
     const now = Date.now();
     const ref = tickets().doc();
     await ref.set({
@@ -101,6 +105,8 @@ export async function createTicket(key: string, opts: { intake: Intake; userId: 
         subject: (lastUser || firstUser).slice(0, 200),
         chat_key: key,
         reason: opts.reason,
+        account_stopped: !!state?.stopped,
+        ...(sameNumber.length ? { phone_accounts: sameNumber } : {}),
         assignee_id: null,
         assignee_name: null,
         last_customer_at: now,

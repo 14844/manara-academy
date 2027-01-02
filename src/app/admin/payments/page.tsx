@@ -142,9 +142,9 @@ export default function AdminPaymentsPage() {
                     transaction_reference: request.transaction_reference,
                 }
             }).catch(() => {})
-        } catch (error) {
+        } catch (error: any) {
             console.error("Approve error:", error)
-            toast.error("حدث خطأ أثناء اعتماد العملية")
+            toast.error(error?.message || "حدث خطأ أثناء اعتماد العملية")
         } finally {
             setIsActionLoading(false)
         }

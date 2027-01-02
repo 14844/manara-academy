@@ -11,9 +11,11 @@ import {
     finalizeAttempt,
     integrityUpdate,
     loadLesson,
+    runningExam,
     type Attempt,
 } from "@/lib/exam-attempts";
 import { questionsForStudent } from "@/lib/course-content";
+import { studentOnVpn, VPN_ON } from "@/lib/vpn";
 
 const ID = /^[\w-]{1,80}$/;
 const MAX_ANSWER_LEN = 8000;
@@ -84,6 +86,13 @@ export async function POST(request: Request) {
 
         // After submitting: the questions and the answer key of this exam only, for the review page.
         // Never while an attempt is running, nor while a granted retake is waiting to be used.
+        if (action === "review" || action === "start") {
+            // saving and handing in are never refused, so nobody loses an exam because of this
+            if (studentOnVpn(request, user)) return NextResponse.json(VPN_ON, { status: 403 });
+            // one exam at a time: no second exam, and no old answers, while another one is running
+            const other = await runningExam(user);
+            if (other && other.lesson_id !== String(lessonId)) return NextResponse.json({ error: "عندك امتحان تاني شغال. سلّمه الأول." }, { status: 409 });
+        }
         if (action === "review") {
             if (a?.status === "in_progress") return NextResponse.json({ error: "الامتحان لسه شغال" }, { status: 409 });
             const subs = await adminDb.collection("submissions").where("student_id", "==", uid).where("course_id", "==", courseId).where("lesson_id", "==", String(lessonId)).limit(1).get();

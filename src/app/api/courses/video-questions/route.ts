@@ -4,7 +4,8 @@ import { getActiveServerAuth, type ServerUser } from "@/lib/server-auth";
 import { hasDepartment, resolveTeacher } from "@/lib/teacher-auth";
 import { hasPermission } from "@/lib/permissions";
 import { checkRateLimitAsync } from "@/lib/rate-limiter";
-import { loadLesson } from "@/lib/exam-attempts";
+import { studentOnVpn, VPN_ON } from "@/lib/vpn";
+import { EXAM_RUNNING, loadLesson, runningExam } from "@/lib/exam-attempts";
 
 /**
  * In-video questions. Correct options live in courses/{id}/private/video_answers (never sent to the client).
@@ -38,6 +39,8 @@ export async function GET(request: Request) {
     const lessonId = searchParams.get("lessonId") || "";
     if (!ID.test(courseId) || !ID.test(lessonId)) return NextResponse.json({ error: "طلب غير صالح" }, { status: 400 });
     if (!(await canWatch(user, courseId))) return NextResponse.json({ error: "غير مصرح" }, { status: 403 });
+    if (studentOnVpn(request, user)) return NextResponse.json(VPN_ON, { status: 403 });
+    if (await runningExam(user)) return NextResponse.json(EXAM_RUNNING, { status: 423 });
     const [p, questions] = await Promise.all([adminDb.doc(`video_question_progress/${user.uid}_${lessonId}`).get(), videoQuestions(courseId, lessonId)]);
     return NextResponse.json({ questions, solved: Object.keys(p.data()?.solved || {}) });
 }

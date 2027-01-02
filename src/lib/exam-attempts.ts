@@ -55,6 +55,17 @@ export type Attempt = {
 
 export const attemptRef = (uid: string, lessonId: string) => adminDb.collection("exam_attempts").doc(`${uid}_${lessonId}`);
 
+/**
+ * The exam this student is sitting right now, if any. Until it is handed in or its time is over, lessons, videos and
+ * files stay closed for them everywhere: another tab, another browser, another device. Homework doesn't close anything.
+ */
+export async function runningExam(user: { uid: string; role: string }): Promise<Attempt | null> {
+    if (user.role !== "student") return null;
+    const snap = await adminDb.collection("exam_attempts").where("student_id", "==", user.uid).where("status", "==", "in_progress").get();
+    return snap.docs.map((d) => d.data() as Attempt).find((a) => a.type === "exam" && Date.now() <= a.ends_at + GRACE_MS) || null;
+}
+export const EXAM_RUNNING = { error: "عندك امتحان شغال دلوقتي. سلّمه الأول، والدروس هتفتح تاني.", examRunning: true };
+
 export async function loadLesson(courseId: string, lessonId: string) {
     const [courseSnap, contentSnap] = await adminDb.getAll(adminDb.collection("courses").doc(courseId), contentRef(courseId));
     if (!courseSnap.exists) return null;

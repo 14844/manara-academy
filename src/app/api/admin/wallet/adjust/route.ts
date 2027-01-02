@@ -4,6 +4,7 @@ import { activityLogRole, logRouteFailure, requirePermission } from "@/lib/serve
 import { FieldValue } from "firebase-admin/firestore";
 import { logServerActivity } from "@/lib/server-activity-logger";
 import { isBackofficeRole } from "@/lib/permissions";
+import { isStopped } from "@/lib/account-status";
 
 export async function POST(request: Request) {
     let logTarget = "";
@@ -92,6 +93,7 @@ export async function POST(request: Request) {
                     created_at: new Date().toISOString(),
                 });
             } else {
+                if (isStopped(userPrivateDoc.data()?.status)) throw new Error("ACCOUNT_STOPPED");
                 // recharge
                 t.set(userPrivateRef, {
                     wallet_balance: FieldValue.increment(numAmount),
@@ -152,6 +154,9 @@ export async function POST(request: Request) {
         }
         if (err.message === "TARGET_FORBIDDEN") {
             return NextResponse.json({ error: "غير مسموح بتعديل رصيد حسابات الإدارة أو فريق العمل" }, { status: 403 });
+        }
+        if (err.message === "ACCOUNT_STOPPED") {
+            return NextResponse.json({ error: "الحساب ده محظور، فالشحن واقف لحد ما الحظر يتفك" }, { status: 409 });
         }
         if (err.message === "INSUFFICIENT_BALANCE") {
             return NextResponse.json({ error: "المبلغ المطلوب أكبر من الرصيد الحالي" }, { status: 400 });

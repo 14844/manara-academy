@@ -5,6 +5,8 @@ import { canReviewCourseContent } from "@/lib/media-security"
 import { hasDepartment, resolveTeacher } from "@/lib/teacher-auth"
 import { adminDb } from "@/lib/firebase/admin"
 import { loadContent } from "@/lib/course-content"
+import { studentOnVpn, VPN_ON } from "@/lib/vpn"
+import { EXAM_RUNNING, runningExam } from "@/lib/exam-attempts"
 import { checkRateLimitAsync } from "@/lib/rate-limiter"
 import { PDFDocument, StandardFonts, rgb, degrees } from "pdf-lib"
 import { logServerActivity } from "@/lib/server-activity-logger"
@@ -187,6 +189,12 @@ export async function GET(request: NextRequest) {
         const cleanPath = path.split('?')[0].replace(/^\/+/, '')
         if (cleanPath.includes('..') || cleanPath.includes('\0')) {
             return new NextResponse("Invalid Path", { status: 400 })
+        }
+
+        // Lesson files stay closed during an exam; the pictures inside its questions don't
+        if (!/^(questions|avatars|thumbnails|payment_proofs)\//.test(cleanPath)) {
+            if (studentOnVpn(request, user)) return new NextResponse(VPN_ON.error, { status: 403 })
+            if (await runningExam(user)) return new NextResponse(EXAM_RUNNING.error, { status: 423 })
         }
 
         // Strict course-specific authorization

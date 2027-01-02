@@ -91,6 +91,13 @@ export function InternalExam({ courseId, lessonId, examData, onComplete, type = 
             fetch("/api/courses/exams/attempt", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action, courseId, lessonId }) }).then((r) => r.json())
         call("peek")
             .then((d) => {
+                // the page was reloaded in the middle of a retake: back to it, not to the old result
+                if (alive && d?.inProgress) {
+                    setIsFinished(false)
+                    setShowReview(false)
+                    setAnswers({})
+                    return
+                }
                 const a = d?.attempts
                 if (alive) setRetake(a?.canStart && a?.grant ? { attempt: a.used + 1, by: a.grant.by_name, reason: a.grant.reason } : null)
             })
@@ -165,7 +172,7 @@ export function InternalExam({ courseId, lessonId, examData, onComplete, type = 
                         <CardDescription>
                             {needsGrading
                                 ? "تم استلام إجاباتك بنجاح، سيقوم المدرس بتصحيحها قريباً"
-                                : "انتهى وقت الاختبار وتم تقييم إجاباتك"}
+                                : "الامتحان اتسلّم واتصحح"}
                         </CardDescription>
                     </CardHeader>
                     <CardContent className="space-y-6 pt-0">

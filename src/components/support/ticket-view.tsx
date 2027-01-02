@@ -24,6 +24,7 @@ type Data = {
     team?: { uid: string; name: string }[]
     student_courses: { course_id: string; title: string; status?: string }[]
     student_exams: Exam[]
+    account?: { stopped: boolean; block: { reason: string; by_name: string; at: number } | null } | null
 }
 
 const fmt = (ms?: number | null) => (ms ? new Date(ms).toLocaleString("ar-EG", { dateStyle: "medium", timeStyle: "short" }) : "—")
@@ -108,6 +109,20 @@ export function TicketView({ id, side }: { id: string; side: "platform" | "instr
         } catch (e: any) {
             toast.error(e.message)
             return false
+        } finally {
+            setBusy(false)
+        }
+    }
+    const unblock = async () => {
+        setBusy(true)
+        try {
+            const res = await fetch("/api/admin/users", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ userId: data?.ticket.user_id, action: "update_status", status: "approved" }) })
+            const d = await res.json().catch(() => ({}))
+            if (!res.ok) throw new Error(d.error || "فشل")
+            toast.success("الحساب اشتغل تاني")
+            await load()
+        } catch (e: any) {
+            toast.error(e.message)
         } finally {
             setBusy(false)
         }
@@ -389,6 +404,26 @@ export function TicketView({ id, side }: { id: string; side: "platform" | "instr
                         <a href={`https://wa.me/2${t.phone}`} target="_blank" rel="noopener noreferrer" className="flex items-center gap-2 font-bold text-emerald-600" dir="ltr">
                             <Phone className="h-4 w-4" /> {t.phone}
                         </a>
+                        {data.account?.stopped && (
+                            <div className="space-y-2 rounded-xl bg-rose-500/10 p-3 text-xs leading-5">
+                                <p className="font-black text-rose-700 dark:text-rose-300">الحساب محظور من المنصة</p>
+                                {platform && (
+                                    <>
+                                        <p>{data.account.block?.reason ? `السبب: ${data.account.block.reason}` : "السبب مش متسجل (اتحظر قبل ما نسجّل الأسباب)."}</p>
+                                        {data.account.block && <p className="text-muted-foreground">{data.account.block.by_name} • {fmt(data.account.block.at)}</p>}
+                                        {t.assignee_id === data.me && !closed && (
+                                            <Button size="sm" variant="secondary" className="h-9 w-full font-bold" disabled={busy} onClick={unblock}>فك الحظر</Button>
+                                        )}
+                                    </>
+                                )}
+                            </div>
+                        )}
+                        {platform && t.user_role === "guest" && (
+                            <p className="rounded-xl bg-amber-500/10 p-3 text-xs leading-5">
+                                {t.phone_accounts?.length ? `الرقم ده مسجل عندنا باسم ${t.phone_accounts.map((x: any) => x.name).join("، ")}. ` : ""}
+                                مش داخل بحساب، فمش متأكدين هو مين. متغيّرش حاجة في أي حساب ولا تقوله بياناته. خليه يسجل دخول ويكلمنا من حسابه.
+                            </p>
+                        )}
                     </div>
 
                     <div className="rounded-2xl border bg-card p-4 text-sm">

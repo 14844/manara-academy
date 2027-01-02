@@ -8,6 +8,7 @@ import { doc, getDoc } from "firebase/firestore"
 import { GraduationCap } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { getHomeRouteForRole, isBackofficeRole } from "@/lib/permissions"
+import { isStopped } from "@/lib/account-status"
 
 /** `?next=/labs/...` set when a visitor was sent to login from a lab. Only internal /labs paths are honoured. */
 export function getLabsNext(): string | null {
@@ -157,7 +158,7 @@ export function StatusGuard({ children }: { children: React.ReactNode }) {
                         } else if (path !== '/pending-approval') {
                             router.push("/pending-approval");
                         }
-                    } else if (status === 'rejected' || status === 'blocked') {
+                    } else if (isStopped(status)) {
                         if (path !== '/restricted-access') {
                             router.push("/restricted-access?reason=account");
                         }

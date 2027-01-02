@@ -3,7 +3,7 @@ import { randomUUID } from "crypto";
 import { supabaseAdmin, SUPABASE_BUCKET } from "@/lib/supabase/admin";
 import { detectImageMime } from "@/lib/media-security";
 import { checkRateLimitAsync, getClientIp } from "@/lib/rate-limiter";
-import { getServerAuth } from "@/lib/server-auth";
+import { getServerAuth, getSupportAuth } from "@/lib/server-auth";
 import { hasPermission } from "@/lib/permissions";
 import { hasDepartment, resolveTeacher } from "@/lib/teacher-auth";
 import { supportMembers } from "@/lib/teacher-team";
@@ -58,7 +58,7 @@ export async function POST(request: Request) {
         asAgent = holds ? { ...speaker(teacherActor(teacher!)), by_team: "instructor" } : { by_name: user.profile?.full_name || user.email || "الدعم", by_team: "platform" };
     } else {
         if (!SID.test(sid)) return NextResponse.json({ error: "بيانات غير صالحة" }, { status: 400 });
-        key = chatKey(user?.uid, sid);
+        key = chatKey((user || (await getSupportAuth(request)))?.uid, sid);
     }
 
     const chat = (await chats().doc(key).get()).data() || {};
@@ -102,7 +102,7 @@ export async function GET(request: Request) {
     const key = m[1];
     const user = await getServerAuth(request).catch(() => null);
 
-    let allowed = isStaff(user) || (SID.test(sid) && chatKey(user?.uid, sid) === key);
+    let allowed = isStaff(user) || (SID.test(sid) && chatKey((user || (await getSupportAuth(request)))?.uid, sid) === key);
     if (!allowed && user) {
         const t = await tickets().where("chat_key", "==", key).limit(1).get();
         allowed = !t.empty && !!(await teacherSide(user, t.docs[0].data().instructor_id));

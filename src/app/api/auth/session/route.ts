@@ -8,6 +8,7 @@ import { isBackofficeRole } from "@/lib/permissions";
 import { endedSessionId, getServerAuth, logActor } from "@/lib/server-auth";
 import { computeDeviceBinding } from "@/lib/device-binding";
 import { ADMIN_CLAIM } from "@/lib/admin-code";
+import { isStopped } from "@/lib/account-status";
 import type { ActivityLogInput } from "@/lib/activity-logger";
 import { lockRemaining, lockScope, lockText, trustBrowser, TRUST_COOKIE } from "@/lib/login-lockout";
 
@@ -76,7 +77,10 @@ export async function POST(request: Request) {
         const profileRef = adminDb.collection("profiles").doc(uid);
         const profilePrivateRef = adminDb.collection("profiles_private").doc(uid);
 
+        // a stopped student or teacher may sign in to one thing: the support chat (getServerAuth refuses them everywhere else)
+        let stopped = false;
         await adminDb.runTransaction(async (t) => {
+            stopped = false;
             const [profileSnap, privateSnap] = await Promise.all([
                 t.get(profileRef),
                 t.get(profilePrivateRef),
@@ -93,8 +97,11 @@ export async function POST(request: Request) {
 
             // Admin and staff (backoffice) roles default to "active"; explicit blocked/suspended/rejected still stops them.
             const status = priv.status || (isBackofficeRole(profile.role) ? "active" : "pending");
-            if (status === "blocked" || status === "suspended" || status === "rejected") {
-                throw new Error("STATUS_STOPPED");
+            if (isStopped(status)) {
+                if (profile.role !== "student" && profile.role !== "instructor") throw new Error("STATUS_STOPPED");
+                stopped = true;
+                t.set(profilePrivateRef, { active_session_id: effectiveSessionId, updated_at: new Date().toISOString() }, { merge: true });
+                return;
             }
             // signed in to Firebase directly, without our login page and its second step
             if (profile.role === "admin" && decoded[ADMIN_CLAIM] !== true) throw new Error("ADMIN_STEP");
@@ -152,16 +159,16 @@ export async function POST(request: Request) {
         }
 
         await logServerActivity({
-            action: "user_login_success",
+            action: stopped ? "user_login_blocked" : "user_login_success",
             category: "auth",
-            title: "تسجيل دخول ناجح",
-            description: `تم تسجيل دخول ${actor.user_name} (${decoded.email || uid}) وإنشاء جلسة جديدة`,
-            status: "success",
+            title: stopped ? "دخول حساب محظور" : "تسجيل دخول ناجح",
+            description: stopped ? `${actor.user_name} (${decoded.email || uid}) حسابه محظور، اتفتحله التواصل مع الدعم بس` : `تم تسجيل دخول ${actor.user_name} (${decoded.email || uid}) وإنشاء جلسة جديدة`,
+            status: stopped ? "failed" : "success",
             ...actor,
             metadata: { device_id: deviceId.slice(0, 32), bound_device_id: boundDeviceId, session_id_prefix: effectiveSessionId.slice(0, 13) }
         }, request);
 
-        return NextResponse.json({ status: 'success', sessionId: effectiveSessionId });
+        return NextResponse.json({ status: 'success', sessionId: effectiveSessionId, ...(stopped ? { stopped: true } : {}) });
     } catch (error: any) {
         if (error.message === "STATUS_STOPPED") {
             await logServerActivity({

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { adminDb } from "@/lib/firebase/admin";
 import { activityLogRole, logRouteFailure, requirePermission } from "@/lib/server-auth";
 import { FieldValue } from "firebase-admin/firestore";
+import { isStopped } from "@/lib/account-status";
 
 export async function POST(request: Request) {
     let logRequestId = "";
@@ -35,6 +36,7 @@ export async function POST(request: Request) {
             }
 
             const profilePrivateRef = adminDb.collection("profiles_private").doc(reqData.student_id);
+            if (isStopped((await transaction.get(profilePrivateRef)).data()?.status)) throw new Error("ACCOUNT_STOPPED");
             const amount = Number(reqData.amount || 0);
             const txRef = adminDb.collection("transactions").doc();
 
@@ -106,6 +108,9 @@ export async function POST(request: Request) {
         });
         if (err.message === "ALREADY_APPROVED") {
             return NextResponse.json({ error: "تم اعتماد هذا الطلب بالفعل مسبقاً" }, { status: 400 });
+        }
+        if (err.message === "ACCOUNT_STOPPED") {
+            return NextResponse.json({ error: "الحساب ده محظور، فالشحن واقف. الطلب هيفضل مستني لحد ما الحظر يتفك، أو ارفضه ورجّع الفلوس." }, { status: 409 });
         }
         if (err.message === "NOT_PENDING") {
             return NextResponse.json({ error: "لا يمكن اعتماد هذا الطلب لأنه ليس في حالة قيد الانتظار" }, { status: 400 });

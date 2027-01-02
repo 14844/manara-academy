@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server"
 import { checkRateLimitAsync, getClientIp } from "@/lib/rate-limiter"
 import { categoryLabel, parseIntake } from "@/lib/ticket-categories"
+import { isStopped } from "@/lib/account-status"
 import { appendChat, chatKey, chats, createTicket, publicChat, tickets } from "@/lib/support-tickets"
 
 /**
@@ -183,8 +184,9 @@ export async function POST(request: Request) {
             return NextResponse.json({ reply: "مرحباً بك! كيف يمكنني مساعدتك في أكاديمية المنارة اليوم؟ 😊" })
         }
 
-        const { getServerAuth } = await import("@/lib/server-auth")
-        const user = await getServerAuth(request).catch(() => null)
+        const { getSupportAuth } = await import("@/lib/server-auth")
+        const user = await getSupportAuth(request).catch(() => null)
+        const stopped = isStopped(user?.status)
         const userName = user?.profile?.full_name || user?.email || "زائر للمنصة"
 
         const intake = parseIntake(body?.intake, user?.role || null)
@@ -224,7 +226,11 @@ export async function POST(request: Request) {
         let escalate = false
         let source: "ai" | "fallback" = "fallback"
         const daily = await checkRateLimitAsync(`ai_day_${user?.uid || ip}`, 150, 24 * 60 * 60)
-        if (daily.success && sessionId) {
+        if (stopped) {
+            // the bot can't judge a stopped account: straight to a person
+            reply = "حسابك موقوف من إدارة المنصة، والقرار ده بيراجعه فريق الدعم مش الآلي. سجّلت رسالتك عندهم، وهيردوا عليك هنا في نفس المحادثة."
+            escalate = true
+        } else if (daily.success && sessionId) {
             const ai = await askN8n({
                 message: withFacts(message),
                 // Memory key: scoped to the account when logged in so sessions can't be mixed up

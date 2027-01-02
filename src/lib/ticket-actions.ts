@@ -3,6 +3,7 @@ import { logServerActivity } from "@/lib/server-activity-logger";
 import { addEvent, appendChat, chats, supportTeam, tickets } from "@/lib/support-tickets";
 import { grantRetake } from "@/lib/retakes";
 import { supportMembers } from "@/lib/teacher-team";
+import { accountState } from "@/lib/account-block";
 import { logTeacher } from "@/lib/teacher-log";
 import type { TeacherUser } from "@/lib/teacher-auth";
 
@@ -75,7 +76,9 @@ export async function ticketDetail(id: string, a: Actor): Promise<Result> {
     const holder = withTeacher ? teacherHolder(t, support) : null;
     if (withTeacher) Object.assign(t, { assignee_id: holder?.uid || null, assignee_name: holder?.name || null });
     const isOwner = !!a.teacher?.actor.isOwner;
-    const [chat, ev] = await Promise.all([t.chat_key ? chats().doc(t.chat_key).get() : null, s.ref.collection("events").orderBy("at", "asc").limit(300).get()]);
+    if (a.side === "instructor") delete t.phone_accounts;
+    const [account, chat, ev] = await Promise.all([
+        t.user_id ? accountState(t.user_id).catch(() => null) : null,t.chat_key ? chats().doc(t.chat_key).get() : null, s.ref.collection("events").orderBy("at", "asc").limit(300).get()]);
 
     // the student's courses (for transfer) and submitted exams (for retakes)
     let student_courses: any[] = [];
@@ -122,6 +125,8 @@ export async function ticketDetail(id: string, a: Actor): Promise<Result> {
                   : undefined,
         student_courses,
         student_exams,
+        // why it was stopped is for the platform team only
+        account: account?.stopped ? { stopped: true, block: a.side === "platform" ? account.block : null } : null,
     });
 }
 

@@ -43,6 +43,7 @@ import { TablePageSkeleton } from "@/components/skeletons"
 import { useAdminRole } from "@/components/admin/admin-role-context"
 import { AGREEMENT_VERSION } from "@/lib/teacher-agreement"
 import { getRoleLabel, isBackofficeRole, ROLE_LABELS, type UserRole } from "@/lib/permissions"
+import { isStopped } from "@/lib/account-status"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { DEFAULT_PLAN_ID, PLANS, formatRate, isPlanId, type PlanId } from "@/lib/plans"
 
@@ -257,7 +258,10 @@ export default function AdminUsersPage() {
         }
     }
 
-    const handleUpdateStatus = async (userId: string, newStatus: string) => {
+    const [blocking, setBlocking] = useState<any>(null)
+    const [blockReason, setBlockReason] = useState("")
+
+    const handleUpdateStatus = async (userId: string, newStatus: string, reason = "") => {
         try {
             const targetUser = users.find(u => u.id === userId);
             const res = await fetch("/api/admin/users", {
@@ -267,6 +271,7 @@ export default function AdminUsersPage() {
                     userId,
                     action: "update_status",
                     status: newStatus,
+                    reason,
                 }),
             });
             const data = await res.json().catch(() => ({}));
@@ -274,8 +279,10 @@ export default function AdminUsersPage() {
                 throw new Error(data.error || "فشل تحديث الحالة");
             }
 
-            setUsers(users.map(u => u.id === userId ? { ...u, status: newStatus } : u))
-            toast.success(newStatus === 'approved' ? "تم تفعيل الحساب بنجاح" : "تم رفض الحساب")
+            setUsers(users.map(u => u.id === userId ? { ...u, status: newStatus, block_reason: reason } : u))
+            setBlocking(null)
+            setBlockReason("")
+            toast.success(newStatus === 'approved' ? "الحساب اشتغل" : newStatus === 'blocked' ? "الحساب اتحظر" : "تم رفض الحساب")
 
             // Log activity
             const currentAdmin = auth.currentUser;
@@ -384,9 +391,17 @@ export default function AdminUsersPage() {
         const allowVerify = canVerify && !isProtectedRow
         return {
             onApprove: allowStatus && opts.approve ? () => handleUpdateStatus(user.id, 'approved') : undefined,
-            onReject: allowStatus && opts.reject ? () => handleUpdateStatus(user.id, 'rejected') : undefined,
+            // a new account is refused; a working one is blocked, with a reason
+            onReject: allowStatus && opts.reject && user.id !== auth.currentUser?.uid
+                ? () => (!user.status || user.status === 'pending' ? handleUpdateStatus(user.id, 'rejected') : setBlocking(user))
+                : undefined,
+            onAllowVpn: allowStatus && user.role === "student" && (user.vpn_seen_at || user.vpn_allowed)
+                ? () => postUserAction({ userId: user.id, action: "allow_vpn", value: !user.vpn_allowed })
+                    .then(() => setUsers((l) => l.map((u) => (u.id === user.id ? { ...u, vpn_allowed: !user.vpn_allowed } : u))))
+                    .catch((e) => toast.error(e.message))
+                : undefined,
             onResetDevices: allowStatus ? () => handleResetDevices(user.id) : undefined,
-            onRecharge: allowWallet ? (u: any) => setSelectedUserForRecharge(u) : undefined,
+            onRecharge: allowWallet && !isStopped(user.status) ? (u: any) => setSelectedUserForRecharge(u) : undefined,
             onWithdraw: allowWallet ? (u: any) => setSelectedUserForWithdraw(u) : undefined,
             onToggleVerify: allowVerify ? handleToggleVerify : undefined,
             planInfo: user.role === "instructor" ? instructorPlans[user.id] : undefined,
@@ -408,7 +423,7 @@ export default function AdminUsersPage() {
     )
 
     const PendingUsers = filteredUsers.filter(u => u.status === 'pending' || !u.status)
-    const ApprovedUsers = filteredUsers.filter(u => u.status === 'approved')
+    const ApprovedUsers = filteredUsers.filter(u => u.status === 'approved' || u.status === 'active')
     const Instructors = filteredUsers.filter(u => u.role === 'instructor')
 
     if (loading) {
@@ -502,14 +517,32 @@ export default function AdminUsersPage() {
                                         key={user.id}
                                         user={user}
                                         {...getRowActions(user, {
-                                            approve: user.status !== 'approved',
-                                            reject: user.status !== 'rejected',
+                                            approve: user.status !== 'approved' && user.status !== 'active',
+                                            reject: !isStopped(user.status),
                                         })}
                                     />
                                 ))}
                             </div>
                         </TabsContent>
             </Tabs>
+
+            {/* Block Dialog */}
+            <Dialog open={!!blocking} onOpenChange={(open) => !open && setBlocking(null)}>
+                <DialogContent className="sm:max-w-[440px] font-arabic">
+                    <DialogHeader>
+                        <DialogTitle className="text-xl font-bold">حظر {blocking?.full_name}</DialogTitle>
+                        <DialogDescription>مش هيقدر يدخل المنصة ولا يشحن محفظته. كورساته ورصيده هيفضلوا زي ما هم، وهيقدر يكلم الدعم.</DialogDescription>
+                    </DialogHeader>
+                    <div className="space-y-2 py-2">
+                        <Label htmlFor="block-reason">السبب (فريق المنصة بس اللي بيشوفه)</Label>
+                        <Input id="block-reason" value={blockReason} maxLength={300} onChange={(e) => setBlockReason(e.target.value)} className="h-12" />
+                    </div>
+                    <DialogFooter>
+                        <Button variant="outline" onClick={() => setBlocking(null)}>إلغاء</Button>
+                        <Button variant="destructive" className="font-bold" disabled={blockReason.trim().length < 3} onClick={() => handleUpdateStatus(blocking.id, 'blocked', blockReason.trim())}>احظر الحساب</Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
 
             {/* Recharge Dialog */}
             <Dialog open={!!selectedUserForRecharge} onOpenChange={(open) => !open && setSelectedUserForRecharge(null)}>
@@ -627,7 +660,7 @@ function StatCard({ title, value, icon: Icon, color }: any) {
     )
 }
 
-function UserCard({ user, onApprove, onReject, onRecharge, onWithdraw, onResetDevices, onToggleVerify, onChangeRole, showWallet, showContact, planInfo }: any) {
+function UserCard({ user, onApprove, onReject, onRecharge, onWithdraw, onResetDevices, onToggleVerify, onAllowVpn, onChangeRole, showWallet, showContact, planInfo }: any) {
     // changing roles is admin only, and so is opening the signed copy (the API checks again)
     const isAdmin = !!onChangeRole
     const avatarUrl = user.photoURL || user.avatar_url || `https://api.dicebear.com/7.x/avataaars/svg?seed=${user.full_name || user.id}`
@@ -656,14 +689,15 @@ function UserCard({ user, onApprove, onReject, onRecharge, onWithdraw, onResetDe
                                     {getRoleLabel(user.role)}
                                 </Badge>
                                 <Badge variant="outline" className={
-                                    user.status === 'approved' ? "text-green-600 border-green-200 bg-green-50" :
-                                        user.status === 'rejected' ? "text-red-600 border-red-200 bg-red-50" :
+                                    user.status === 'approved' || user.status === 'active' ? "text-green-600 border-green-200 bg-green-50" :
+                                        isStopped(user.status) ? "text-red-600 border-red-200 bg-red-50" :
                                             "text-orange-600 border-orange-200 bg-orange-50"
                                 }>
-                                    {user.status === 'approved' ? 'نشط' :
-                                        user.status === 'rejected' ? 'مرفوض' : 'قيد المراجعة'}
+                                    {user.status === 'approved' || user.status === 'active' ? 'نشط' :
+                                        user.status === 'rejected' ? 'مرفوض' : isStopped(user.status) ? 'محظور' : 'قيد المراجعة'}
                                 </Badge>
                             </div>
+                            {isStopped(user.status) && user.block_reason && <p className="text-sm text-rose-700 dark:text-rose-300">سبب الحظر: {user.block_reason}</p>}
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1 text-sm text-muted-foreground">
                                 {showContact && (
                                     <>
@@ -782,13 +816,18 @@ function UserCard({ user, onApprove, onReject, onRecharge, onWithdraw, onResetDe
                         {onApprove && (
                             <Button className="w-full gap-2 bg-green-600 hover:bg-green-700 h-9" size="sm" onClick={onApprove}>
                                 <CheckCircle2 className="h-4 w-4" />
-                                تفعيل الحساب
+                                {isStopped(user.status) ? 'فك الحظر' : 'تفعيل الحساب'}
                             </Button>
                         )}
                         {onReject && (
                             <Button variant="outline" className="w-full gap-2 text-red-600 hover:bg-red-50 h-9" size="sm" onClick={onReject}>
                                 <XCircle className="h-4 w-4" />
-                                {user.status === 'approved' ? 'حظر الحساب' : 'رفض الطلب'}
+                                {!user.status || user.status === 'pending' ? 'رفض الطلب' : 'حظر الحساب'}
+                            </Button>
+                        )}
+                        {onAllowVpn && (
+                            <Button variant="secondary" size="sm" className="h-9 w-full font-bold" onClick={onAllowVpn}>
+                                {user.vpn_allowed ? 'امنعه من الـVPN' : 'اسمحله بالـVPN'}
                             </Button>
                         )}
                         {user.role === 'student' && (

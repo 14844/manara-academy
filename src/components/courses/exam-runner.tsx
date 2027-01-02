@@ -12,6 +12,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { MathText } from "@/components/math/math-text"
 import { RichEditor, type TextBoxProps } from "@/components/math/rich-editor"
 import { plainText, richFilled } from "@/lib/rich-text"
+import { holdExamTab, tellExam } from "@/lib/exam-tab"
 
 type Q = { id: string; text: string; imageUrl?: string; image_url?: string; options: string[]; type?: "mcq" | "essay"; points?: number; photo?: boolean }
 export type FinishInfo = { score: number; needs_grading: boolean; answers: Record<string, any>; reason: string; maxed?: boolean }
@@ -90,6 +91,7 @@ export function ExamRunner({ courseId, lessonId, title, description, duration, q
             if (finishing.current && phase === "done") return
             finishing.current = true
             sessionStorage.removeItem(sidKey(lessonId))
+            tellExam(null)
             setPhase("done")
             const r = data?.result || {}
             if (data?.reason === "tabs") toast.error("الامتحان اتقفل لأنك خرجت من الصفحة 3 مرات، واتسلّم بالإجابات اللي كانت محفوظة.")
@@ -217,6 +219,13 @@ export function ExamRunner({ courseId, lessonId, title, description, duration, q
             setStarting(false)
         }
     }
+
+    // ---------- the only open page: other tabs and the other lessons close until it is handed in ----------
+    useEffect(() => {
+        if (phase !== "running" || type !== "exam") return
+        tellExam({ courseId, lessonId: String(lessonId), title })
+        return holdExamTab()
+    }, [phase, type, courseId, lessonId, title])
 
     // ---------- clock (server time) ----------
     useEffect(() => {
@@ -419,6 +428,7 @@ export function ExamRunner({ courseId, lessonId, title, description, duration, q
                                 { icon: Timer, tone: "bg-muted/50", text: "الوقت بيبدأ أول ما تدوس ابدأ، ومش بيقف حتى لو قفلت الصفحة أو النت فصل." },
                                 { icon: CheckCircle2, tone: "bg-muted/50", text: "إجاباتك بتتحفظ أول بأول. لو حصلت مشكلة افتح تاني وكمّل من مكانك." },
                                 { icon: MonitorSmartphone, tone: "bg-muted/50", text: "الامتحان مينفعش يتفتح على جهازين في نفس الوقت." },
+                                ...(type === "exam" ? [{ icon: ShieldAlert, tone: "bg-rose-500/10 text-rose-700 dark:text-rose-300", text: "المحاضرات والملفات بتتقفل طول ما الامتحان شغال، في أي صفحة أو جهاز، وبتفتح تاني أول ما تسلّم." }] : []),
                                 { icon: ShieldAlert, tone: "bg-rose-500/10 text-rose-700 dark:text-rose-300", text: "لو خرجت من صفحة الامتحان 3 مرات، الامتحان هيتقفل ويتسلّم لوحده." },
                                 { icon: FileText, tone: "bg-rose-500/10 text-rose-700 dark:text-rose-300", text: "في الأسئلة المقالية اللصق ممنوع. اكتب بنفسك، وأي محاولة لصق أو تعديل في كود الصفحة بتظهر للمدرس." },
                                 { icon: Timer, tone: "bg-muted/50", text: "لما الوقت يخلص، الامتحان بيتسلّم تلقائياً بالإجابات المحفوظة." },

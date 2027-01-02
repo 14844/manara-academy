@@ -29,6 +29,7 @@ import { toast } from "sonner"
 import { SecureVideoPlayer } from "@/components/courses/secure-video-player"
 import { SecurePdfViewer } from "@/components/pdf/secure-pdf-viewer"
 import { InternalExam } from "@/components/courses/internal-exam"
+import { onExam, type RunningExam } from "@/lib/exam-tab"
 import {
     Sheet,
     SheetContent,
@@ -63,9 +64,27 @@ export default function LearnPage() {
     const [isSheetOpen, setIsSheetOpen] = useState(false)
     const [fileMediaUrl, setFileMediaUrl] = useState<string>("")
     const [holdInfo, setHoldInfo] = useState<any>(null)
+    // the exam being sat right now: every other lesson is closed until it is handed in (the server refuses them too)
+    const [exam, setExam] = useState<RunningExam | null>(null)
+    const closedByExam = !!exam && !(exam.courseId === id && String(exam.lessonId) === String(currentLesson?.id))
+
+    useEffect(
+        () =>
+            onExam((e) => {
+                setExam(e)
+                // handed in: the texts of the other lessons may come now
+                if (!e) {
+                    fetch(`/api/courses/lessons?courseId=${id}`, { cache: "no-store" })
+                        .then((r) => (r.ok ? r.json() : null))
+                        .then((d) => d?.modules && setCourse((c: any) => (c ? { ...c, modules: d.modules } : c)))
+                        .catch(() => {})
+                }
+            }),
+        [id],
+    )
 
     useEffect(() => {
-        if (currentLesson?.type === 'file' && id && currentLesson?.id) {
+        if (currentLesson?.type === 'file' && id && currentLesson?.id && !closedByExam) {
             let active = true
             fetch(`/api/video/token?courseId=${id}&lessonId=${currentLesson.id}`)
                 .then(res => res.json())
@@ -79,7 +98,7 @@ export default function LearnPage() {
         } else {
             setFileMediaUrl("")
         }
-    }, [id, currentLesson?.id, currentLesson?.type])
+    }, [id, currentLesson?.id, currentLesson?.type, closedByExam])
 
     useEffect(() => {
         const unsubscribe = onAuthStateChanged(auth, async (currentUser) => {
@@ -152,12 +171,14 @@ export default function LearnPage() {
                     setCourse({ ...courseData })
                 } else toast.error("محتوى الدروس ما حمّلش كله، حدّث الصفحة")
 
-                // Set initial lesson (first module, first lesson)
-                if (courseData.modules?.[0]?.lessons?.[0]) {
-                    setCurrentLesson(courseData.modules[0].lessons[0])
+                // Set initial lesson: the exam that is still running, else the first one
+                if (inside?.exam) setExam(inside.exam)
+                const running = inside?.exam?.courseId === id ? courseData.modules?.flatMap((m: any) => m.lessons || []).find((l: any) => String(l.id) === inside.exam.lessonId) : null
+                if (running || courseData.modules?.[0]?.lessons?.[0]) {
+                    const firstLesson = running || courseData.modules[0].lessons[0]
+                    setCurrentLesson(firstLesson)
 
                     // Auto-hide sidebar if first lesson is exam/assignment
-                    const firstLesson = courseData.modules[0].lessons[0]
                     if (firstLesson?.type === 'exam' || firstLesson?.type === 'assignment') {
                         setIsSidebarHidden(true)
                     }
@@ -441,8 +462,26 @@ export default function LearnPage() {
                             </div>
                         )}
 
+                        {closedByExam && (
+                            <div className="bg-background border rounded-xl p-8 md:p-12 text-center space-y-4 shadow-sm">
+                                <Lock className="mx-auto h-10 w-10 text-amber-600" />
+                                <h2 className="text-2xl font-black">عندك امتحان شغال</h2>
+                                <p className="text-muted-foreground">الدروس مقفولة لحد ما تسلّمه، والوقت مش بيقف.</p>
+                                <Button
+                                    className="h-12 px-8 font-bold"
+                                    onClick={() => {
+                                        const l = exam!.courseId === id && course?.modules?.flatMap((m: any) => m.lessons || []).find((x: any) => String(x.id) === String(exam!.lessonId))
+                                        if (l) setCurrentLesson(l)
+                                        else router.push(`/learn/${exam!.courseId}`)
+                                    }}
+                                >
+                                    ارجع للامتحان
+                                </Button>
+                            </div>
+                        )}
+
                         {/* Content Viewer Section */}
-                        {(currentLesson?.type === 'video' || !currentLesson?.type) && (
+                        {!closedByExam && (currentLesson?.type === 'video' || !currentLesson?.type) && (
                             <div className="space-y-6">
                                 <SecureVideoPlayer
                                     key={`${id}_${currentLesson?.id}`}
@@ -466,7 +505,7 @@ export default function LearnPage() {
                             </div>
                         )}
 
-                        {currentLesson?.type === 'file' && (
+                        {!closedByExam && currentLesson?.type === 'file' && (
                             <SecurePdfViewer
                                 courseId={String(id)}
                                 fileUrl={fileMediaUrl || currentLesson.url || ""}
@@ -479,7 +518,7 @@ export default function LearnPage() {
                             />
                         )}
 
-                        {currentLesson?.type === 'assignment' && (
+                        {!closedByExam && currentLesson?.type === 'assignment' && (
                             <div className="bg-background border rounded-xl p-8 md:p-12 space-y-8 shadow-sm min-h-[400px]">
                                 <div className="flex items-center gap-4">
                                     <div className="h-14 w-14 bg-primary/10 text-primary rounded-xl flex items-center justify-center">
@@ -535,7 +574,7 @@ export default function LearnPage() {
                             </div>
                         )}
 
-                        {currentLesson?.type === 'exam' && (
+                        {!closedByExam && currentLesson?.type === 'exam' && (
                             <InternalExam
                                 courseId={course.id}
                                 lessonId={currentLesson.id}
@@ -565,7 +604,7 @@ export default function LearnPage() {
                         )}
 
                         {/* Lesson Info */}
-                        <div className="bg-background border rounded-xl p-6 md:p-8 space-y-6 shadow-sm">
+                        <div className={closedByExam ? "hidden" : "bg-background border rounded-xl p-6 md:p-8 space-y-6 shadow-sm"}>
                             <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                                 <div className="space-y-1">
                                     <h1 className="text-2xl font-bold">{currentLesson?.title}</h1>

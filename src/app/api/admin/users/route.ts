@@ -7,6 +7,8 @@ import { getRoleLabel, hasPermission, isBackofficeRole, STAFF_ROLES, type Permis
 // Redaction lives in a lib module: Next.js route files may only export HTTP handlers / route config.
 import { redactUserForRole } from "@/lib/user-redaction";
 import { AGREEMENT_VERSION } from "@/lib/teacher-agreement";
+import { blockRef } from "@/lib/account-block";
+import { isStopped } from "@/lib/account-status";
 
 /** Account statuses a non-admin staff member may set. */
 const STAFF_ALLOWED_STATUSES = ["approved", "active", "pending", "rejected", "suspended", "blocked"];
@@ -130,10 +132,12 @@ export async function GET(request: Request) {
             return NextResponse.json({ error: "Forbidden" }, { status: 403 });
         }
 
-        const [publicSnap, privateSnap] = await Promise.all([
+        const [publicSnap, privateSnap, blocksSnap] = await Promise.all([
             adminDb.collection("profiles").orderBy("created_at", "desc").get(),
             adminDb.collection("profiles_private").get(),
+            hasPermission(user.role, "users.manage_status") ? adminDb.collection("account_blocks").where("active", "==", true).get() : null,
         ]);
+        const reasons = new Map((blocksSnap?.docs || []).map((d) => [d.id, d.data().reason || ""]));
 
         // Build a map of private data keyed by uid
         const privateMap = new Map<string, FirebaseFirestore.DocumentData>();
@@ -144,7 +148,7 @@ export async function GET(request: Request) {
         const users = publicSnap.docs.map((doc) => {
             const pub = doc.data();
             const priv = privateMap.get(doc.id) || {};
-            return redactUserForRole({ id: doc.id, ...pub, ...priv }, user.role);
+            return { ...redactUserForRole({ id: doc.id, ...pub, ...priv }, user.role), ...(reasons.get(doc.id) ? { block_reason: reasons.get(doc.id) } : {}) };
         });
 
         return NextResponse.json({ users });
@@ -184,7 +188,7 @@ export async function POST(request: Request) {
         }
 
         let requiredPermission: Permission;
-        if (action === "update_status" || action === "reset_devices") {
+        if (action === "update_status" || action === "reset_devices" || action === "allow_vpn") {
             requiredPermission = "users.manage_status";
         } else if (action === "set_verified") {
             requiredPermission = "users.verify";
@@ -223,9 +227,12 @@ export async function POST(request: Request) {
             if (!status) {
                 return NextResponse.json({ error: "Missing status" }, { status: 400 });
             }
-            if (!isAdmin && (typeof status !== "string" || !STAFF_ALLOWED_STATUSES.includes(status))) {
+            if (typeof status !== "string" || !STAFF_ALLOWED_STATUSES.includes(status)) {
                 return NextResponse.json({ error: "Invalid status" }, { status: 400 });
             }
+            if (isStopped(status) && userId === user.uid) return NextResponse.json({ error: "مينفعش توقف حسابك" }, { status: 400 });
+            const reason = String(body?.reason || "").replace(/[<>]/g, "").trim().slice(0, 300);
+            if (status === "blocked" && reason.length < 3) return NextResponse.json({ error: "اكتب سبب الحظر" }, { status: 400 });
             // a new teacher is activated only after accepting the agreement (accounts that were active before are not affected)
             if (["approved", "active"].includes(status)) {
                 const [pub, priv] = await adminDb.getAll(adminDb.doc(`profiles/${userId}`), adminDb.doc(`profiles_private/${userId}`));
@@ -234,23 +241,24 @@ export async function POST(request: Request) {
                     return NextResponse.json({ error: "المدرس لسه ما وافقش على الاتفاقية الحالية. هتظهرله أول ما يدخل حسابه." }, { status: 409 });
                 }
             }
-            await adminDb.doc(`profiles_private/${userId}`).set({
-                status,
-                updated_at: now,
-            }, { merge: true });
+            // Blocking touches the status and nothing else: courses, balance, marks and teachers' data stay as they are
+            const batch = adminDb.batch();
+            batch.set(adminDb.doc(`profiles_private/${userId}`), { status, updated_at: now }, { merge: true });
+            batch.set(blockRef(userId), isStopped(status) ? { active: true, reason, by: user.uid, by_name: actorName, at: Date.now() } : { active: false, lifted_by: user.uid, lifted_by_name: actorName, lifted_at: Date.now() }, { merge: true });
+            await batch.commit();
 
             await logServerActivity({
                 action: "admin_user_status_updated",
                 category: "admin_action",
                 title: `تحديث حالة مستخدم إلى (${status})`,
-                description: `قام المسؤول بتعديل حالة حساب المستخدم (${userId}) إلى "${status}"`,
+                description: `قام المسؤول بتعديل حالة حساب المستخدم (${userId}) إلى "${status}"${reason ? `. السبب: ${reason}` : ""}`,
                 status: "success",
                 user_id: user.uid,
                 user_name: actorName,
                 user_email: user.email || "",
                 user_role: actorRole,
                 target_user_id: userId,
-                metadata: { target_user_id: userId, new_status: status }
+                metadata: { target_user_id: userId, new_status: status, ...(reason ? { reason } : {}) }
             }).catch(() => {});
 
             // a blocked member of a teacher team leaves the tickets he was holding to the rest of the team
@@ -259,6 +267,25 @@ export async function POST(request: Request) {
                 if (member?.instructor_id) await releaseMemberTickets(member.instructor_id, userId).catch((e) => console.error("release tickets:", e));
             }
 
+            return NextResponse.json({ success: true });
+        }
+
+        // a student whose connection is misread as a VPN
+        if (action === "allow_vpn") {
+            const allow = value === true;
+            await adminDb.doc(`profiles_private/${userId}`).set({ vpn_allowed: allow, updated_at: now }, { merge: true });
+            await logServerActivity({
+                action: "admin_vpn_allowed",
+                category: "admin_action",
+                title: allow ? "السماح لطالب بالدخول رغم الـVPN" : "إلغاء السماح بالـVPN",
+                description: `${actorName} ${allow ? "سمح" : "لغى السماح"} للحساب (${userId}) بالدخول رغم ظهور VPN`,
+                status: "success",
+                user_id: user.uid,
+                user_name: actorName,
+                user_email: user.email || "",
+                user_role: actorRole,
+                target_user_id: userId,
+            }).catch(() => {});
             return NextResponse.json({ success: true });
         }
 

@@ -118,6 +118,11 @@ export function LoginForm({ onSuccess }: { onSuccess?: () => void } = {}) {
             }
             try { sessionStorage.removeItem('manara_login_pending') } catch {}
 
+            if (sessionData?.stopped) {
+                router.push("/restricted-access?reason=account")
+                return
+            }
+
             // 3. Fetch user profile to determine role
             const profileRef = doc(db, "profiles", userCredential.user.uid)
             console.log("LoginForm: Fetching profile from Firestore...")

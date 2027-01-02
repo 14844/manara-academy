@@ -2,12 +2,17 @@ import { adminDb, adminStorage } from "@/lib/firebase/admin";
 import { NextResponse } from "next/server";
 import { getServerAuth } from "@/lib/server-auth";
 import { canReviewCourseContent } from "@/lib/media-security";
+import { studentOnVpn, VPN_ON } from "@/lib/vpn";
+import { EXAM_RUNNING, runningExam } from "@/lib/exam-attempts";
 
 export async function GET(request: Request) {
     const user = await getServerAuth(request);
     if (!user || user.status === "blocked" || user.status === "suspended") {
         return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
+
+    if (studentOnVpn(request, user)) return NextResponse.json(VPN_ON, { status: 403 });
+    if (await runningExam(user)) return NextResponse.json(EXAM_RUNNING, { status: 423 });
 
     const { searchParams } = new URL(request.url);
     const path = searchParams.get('path');

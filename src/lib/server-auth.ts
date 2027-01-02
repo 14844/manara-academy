@@ -4,6 +4,7 @@ import { cookies } from "next/headers";
 import { hasPermission, isBackofficeRole, isStaffRole, type Permission, type UserRole } from "@/lib/permissions";
 import type { ActivityLogInput } from "@/lib/activity-logger";
 import { ADMIN_CLAIM } from "@/lib/admin-code";
+import { isStopped } from "@/lib/account-status";
 import { actorFields, ipFromHeaders, logServerActivity } from "@/lib/server-activity-logger";
 
 // ---------------------------------------------------------------------------
@@ -120,6 +121,18 @@ export function activityLogRole(user: ServerUser): ActivityLogInput["user_role"]
 export const endedSessionId = () => `ended_${randomBytes(16).toString("hex")}`;
 
 export async function getServerAuth(request?: Request): Promise<ServerUser | null> {
+    return readSession(request, false);
+}
+
+/**
+ * For the support chat only: also recognises a student or teacher the platform stopped, so they can ask about it
+ * as themselves. Check `isStopped(user.status)`; never use this to open anything else.
+ */
+export async function getSupportAuth(request: Request): Promise<ServerUser | null> {
+    return readSession(request, true);
+}
+
+async function readSession(request: Request | undefined, allowStopped: boolean): Promise<ServerUser | null> {
     try {
         let sessionCookie: string | undefined;
         let clientSessionId: string | undefined;
@@ -173,7 +186,7 @@ export async function getServerAuth(request?: Request): Promise<ServerUser | nul
         // an explicit blocked/suspended/rejected status still blocks them below.
         const accountStatus = privateData.status || profileData.status || (isBackofficeRole(profileData.role) ? "active" : "pending");
         const logProfile = { full_name: profileData.full_name, email: decoded.email || privateData.email || "", role: profileData.role };
-        if (accountStatus === "blocked" || accountStatus === "suspended" || accountStatus === "rejected") {
+        if (isStopped(accountStatus) && !(allowStopped && ["student", "instructor"].includes(profileData.role))) {
             logSessionRejected(request, "account_blocked", decoded.uid, logProfile);
             return null;
         }

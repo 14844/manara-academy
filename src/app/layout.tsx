@@ -4,6 +4,8 @@ import { ThemeProvider } from "@/components/theme-provider";
 import { Toaster } from "@/components/ui/sonner";
 import { SupportButton } from "@/components/support-button";
 import { StatusGuard } from "@/components/auth/status-guard";
+import { ExamTabGate } from "@/components/courses/exam-tab-gate";
+import { VpnGate } from "@/components/auth/vpn-gate";
 import "./globals.css";
 
 const ibmPlexSansArabic = IBM_Plex_Sans_Arabic({
@@ -155,9 +157,11 @@ export default function RootLayout({
             <div className="absolute top-[20%] right-[10%] w-[30%] h-[30%] bg-purple-500/10 rounded-full blur-[100px] animate-blob [animation-delay:4s]" />
           </div>
           <StatusGuard>
-            {children}
+            <ExamTabGate>
+              <VpnGate>{children}</VpnGate>
+              <SupportButton />
+            </ExamTabGate>
             <Toaster position="top-center" />
-            <SupportButton />
           </StatusGuard>
         </ThemeProvider>
       </body>

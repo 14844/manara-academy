@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { checkRateLimitAsync, getClientIp } from "@/lib/rate-limiter";
-import { getServerAuth } from "@/lib/server-auth";
+import { getSupportAuth } from "@/lib/server-auth";
 import { parseIntake } from "@/lib/ticket-categories";
 import { chatKey, chats, createTicket, publicChat } from "@/lib/support-tickets";
 
@@ -13,7 +13,7 @@ export async function POST(request: Request) {
     try {
         const body = await request.json().catch(() => ({}));
         const sid = typeof body?.session_id === "string" && /^[A-Za-z0-9_-]{8,64}$/.test(body.session_id) ? body.session_id : null;
-        const user = await getServerAuth(request).catch(() => null);
+        const user = await getSupportAuth(request).catch(() => null);
         const intake = parseIntake(body?.intake, user?.role || null);
         if (!sid || !intake) return NextResponse.json({ error: "اكتب اسمك ورقمك ونوع المشكلة الأول" }, { status: 400 });
         const key = chatKey(user?.uid, sid);

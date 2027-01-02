@@ -25,6 +25,7 @@ type Row = {
     last_agent_at: number | null
     owner?: "platform" | "instructor"
     user_role?: string | null
+    account_stopped?: boolean
     instructor_name?: string | null
     course_title?: string | null
     transferred_by_name?: string | null
@@ -344,6 +345,8 @@ export default function TicketsPage() {
                                 </div>
                                 <div className="text-xs font-bold text-muted-foreground flex items-center gap-1.5">
                                     {r.user_role === "instructor" && <span className="rounded-full bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 px-2 py-0.5 text-[10px] font-black">🧑‍🏫 مدرس</span>}
+                                    {r.user_role === "guest" && <span className="rounded-full bg-zinc-500/15 px-2 py-0.5 text-[10px] font-black text-zinc-700 dark:text-zinc-300">زائر</span>}
+                                    {r.account_stopped && <span className="rounded-full bg-rose-500/15 px-2 py-0.5 text-[10px] font-black text-rose-700 dark:text-rose-300">حساب محظور</span>}
                                     {categoryLabel(r.category)}
                                 </div>
                                 <p className="text-sm line-clamp-2 min-h-[2.5rem]">{r.subject || "—"}</p>

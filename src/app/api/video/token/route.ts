@@ -6,6 +6,8 @@ import { hasDepartment, resolveTeacher } from "@/lib/teacher-auth";
 import crypto from "crypto";
 import { BUNNY_GUID_RE, canReviewCourseContent, extractStoragePath, isCourseScopedPath } from "@/lib/media-security";
 import { logServerActivity } from "@/lib/server-activity-logger";
+import { studentOnVpn, VPN_ON } from "@/lib/vpn";
+import { EXAM_RUNNING, runningExam } from "@/lib/exam-attempts";
 
 // استخراج YouTube Video ID من أي صيغة رابط (بما في ذلك Shorts)
 function extractYouTubeId(url: string): string | null {
@@ -36,6 +38,10 @@ export async function GET(request: Request) {
     if (!safeId.test(courseId) || !safeId.test(lessonId)) {
         return NextResponse.json({ error: "Invalid params" }, { status: 400 });
     }
+
+    if (studentOnVpn(request, user)) return NextResponse.json(VPN_ON, { status: 403 });
+    // lessons stay closed while this student is sitting an exam, whatever tab or device asks
+    if (await runningExam(user)) return NextResponse.json(EXAM_RUNNING, { status: 423 });
 
     // 1. التحقق من التسجيل ونشاط الحساب (تخطي للمسؤول والمدرس صاحب الكورس ومراجع المحتوى - مشاهدة فقط)
     if (user.role !== "admin" && !canReviewCourseContent(user)) {

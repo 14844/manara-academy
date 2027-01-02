@@ -22,6 +22,7 @@ import { toast } from "sonner"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog"
 import { TablePageSkeleton } from "@/components/skeletons"
 import { averageProgress } from "@/lib/course-progress"
+import { isStopped } from "@/lib/account-status"
 
 export default function InstructorStudentsPage() {
     const router = useRouter()
@@ -171,6 +172,7 @@ export default function InstructorStudentsPage() {
                                     </div>
                                     <div className="flex-1 overflow-hidden">
                                         <CardTitle className="text-lg truncate">{student.name}</CardTitle>
+                                        {isStopped(student.status) && <span className="text-xs font-bold text-rose-700 dark:text-rose-300">محظور من المنصة</span>}
                                         <CardDescription className="flex items-center gap-1.5 text-xs">
                                             <Mail className="h-3.5 w-3.5" />
                                             <span className="truncate">{student.email}</span>

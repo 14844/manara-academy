@@ -38,6 +38,7 @@ export async function GET(request: Request) {
                 last_customer_at: x.last_customer_at || null,
                 last_agent_at: x.last_agent_at || null,
                 user_role: x.user_role || null,
+                account_stopped: !!x.account_stopped,
                 owner: x.owner || "platform",
                 instructor_id: x.instructor_id || null,
                 instructor_name: x.instructor_name || null,

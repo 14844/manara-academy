@@ -30,6 +30,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { AnalyticsSkeleton } from "@/components/skeletons"
 import { dateMs, formatDateTime } from "@/lib/utils"
 import { averageProgress, courseProgress } from "@/lib/course-progress"
+import { isStopped } from "@/lib/account-status"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog"
 
 export default function StudentProfilePage() {
@@ -295,7 +296,7 @@ export default function StudentProfilePage() {
                 <div className="min-w-0 flex-1">
                     <h1 className="truncate text-xl font-black">{studentProfile?.full_name}</h1>
                     <p className="mt-1 text-xs text-muted-foreground">
-                        {onHold ? <span className="font-bold text-amber-600 dark:text-amber-400">مستبعد مؤقتاً</span> : "طالب نشط"} • خلّص {averageProgress(enrollments, (id) => instructorCourses.get(id))}% من كورساتك
+                        {isStopped(studentProfile?.status) ? <span className="font-bold text-rose-700 dark:text-rose-300">محظور من المنصة</span> : onHold ? <span className="font-bold text-amber-600 dark:text-amber-400">مستبعد مؤقتاً</span> : "طالب نشط"} • خلّص {averageProgress(enrollments, (id) => instructorCourses.get(id))}% من كورساتك
                     </p>
                 </div>
                 {can("students") && (
@@ -328,6 +329,13 @@ export default function StudentProfilePage() {
                     </div>
                 )}
             </div>
+
+            {isStopped(studentProfile?.status) && (
+                <div className="flex items-start gap-3 rounded-2xl bg-rose-500/10 p-4 text-sm leading-6">
+                    <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-rose-700 dark:text-rose-300" />
+                    <p><b>المنصة حظرت حساب الطالب ده.</b> مش هيقدر يدخل لحد ما المنصة تفك الحظر. اشتراكه ودرجاته عندك زي ما هي.</p>
+                </div>
+            )}
 
             <Tabs defaultValue="overview" dir="rtl" className="gap-4">
                 <TabsList className="grid h-11! w-full grid-cols-4 rounded-xl">
