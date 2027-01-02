@@ -29,7 +29,7 @@ import {
     Sparkles
 } from "lucide-react"
 import { auth, db } from "@/lib/firebase/config"
-import { doc, getDoc, setDoc, updateDoc, collection, query, where, getDocs, runTransaction, increment } from "firebase/firestore"
+import { doc, getDoc } from "firebase/firestore"
 import { onAuthStateChanged } from "firebase/auth"
 import { toast } from "sonner"
 import Link from "next/link"
@@ -209,39 +209,19 @@ export default function CourseDetailsPage() {
 
         setIsApplyingCoupon(true)
         try {
-            const q = query(collection(db, "coupons"), where("code", "==", couponCode.toUpperCase()))
-            const snap = await getDocs(q)
-
-            if (snap.empty) {
-                toast.error("عذراً، هذا الكود غير صحيح")
+            const res = await fetch("/api/courses/coupon", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ courseId: id, code: couponCode }),
+            })
+            const data = await res.json().catch(() => ({}))
+            if (!res.ok) {
                 setAppliedCoupon(null)
-                setIsApplyingCoupon(false)
+                toast.error(data.error || "حدث خطأ أثناء فحص الكوبون")
                 return
             }
-
-            const couponData = { id: snap.docs[0].id, ...snap.docs[0].data() } as any
-
-            // Validation logic
-            if (!couponData.active) {
-                toast.error("هذا الكوبون معطل حالياً")
-                setIsApplyingCoupon(false)
-                return
-            }
-
-            if (couponData.usage_count >= couponData.max_uses) {
-                toast.error("عذراً، وصل هذا الكوبون للحد الأقصى للاستخدام")
-                setIsApplyingCoupon(false)
-                return
-            }
-
-            if (couponData.course_id !== "all" && couponData.course_id !== id) {
-                toast.error("هذا الكود غير مخصص لهذا الكورس")
-                setIsApplyingCoupon(false)
-                return
-            }
-
-            setAppliedCoupon(couponData)
-            toast.success(`تم تطبيق الخصم بنجاح! خصم بقيمة ${couponData.discount_percent}%`)
+            setAppliedCoupon(data)
+            toast.success(`تم تطبيق الخصم بنجاح! خصم بقيمة ${data.discount_percent}%`)
         } catch (error) {
             console.error("Coupon error:", error)
             toast.error("حدث خطأ أثناء فحص الكوبون")
