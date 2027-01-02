@@ -5,7 +5,7 @@ import Link from "next/link"
 import { Loader2, Phone, User, Clock, MessageCircleWarning } from "lucide-react"
 import { toast } from "sonner"
 import { Input } from "@/components/ui/input"
-import { INSTRUCTOR_TICKET_CATEGORIES, STUDENT_TICKET_CATEGORIES, categoryLabel, type TicketStatus } from "@/lib/ticket-categories"
+import { INSTRUCTOR_TICKET_CATEGORIES, STUDENT_TICKET_CATEGORIES, categoryLabel, deptLabel, type TicketStatus } from "@/lib/ticket-categories"
 
 type Row = {
     id: string
@@ -23,6 +23,7 @@ type Row = {
     outcome: "solved" | "unsolved" | null
     last_customer_at: number | null
     last_agent_at: number | null
+    dept?: string | null
     owner?: "platform" | "instructor"
     user_role?: string | null
     account_stopped?: boolean
@@ -71,6 +72,8 @@ export default function TicketsPage() {
     const [rows, setRows] = useState<Row[]>([])
     const [me, setMe] = useState<string | null>(null)
     const [isAdmin, setIsAdmin] = useState(false)
+    // finance, content, marketing: the page shows only what support handed to them
+    const [dept, setDept] = useState<string | null>(null)
     const [team, setTeam] = useState<Member[]>([])
     const [teachers, setTeachers] = useState<Teacher[]>([])
     const [member, setMember] = useState<string>("all")
@@ -88,7 +91,7 @@ export default function TicketsPage() {
         { k: "open", label: "محدش استلمها", color: "text-red-600" },
         ...(isAdmin ? [] : [{ k: "mine" as Tab, label: "معايا", color: "text-primary" }]),
         { k: "in_progress", label: isAdmin ? "شغالين عليها" : "مع زمايلي", color: "text-amber-600" },
-        { k: "teacher", label: "مع المدرسين (محسوبة محلولة)", color: "text-indigo-600" },
+        ...(dept ? [] : [{ k: "teacher" as Tab, label: "مع المدرسين (محسوبة محلولة)", color: "text-indigo-600" }]),
         { k: "closed", label: "مقفولة", color: "text-emerald-600" },
     ]
 
@@ -100,6 +103,7 @@ export default function TicketsPage() {
             setRows(data.tickets)
             setMe(data.me?.uid || null)
             setIsAdmin(!!data.isAdmin)
+            setDept(data.dept || null)
             setTeam(data.team || [])
             setTeachers(data.instructors || [])
         } catch (e: any) {
@@ -117,13 +121,16 @@ export default function TicketsPage() {
     const inTab = useCallback(
         (r: Row, k: Tab) =>
             k === "open"
-                ? r.status === "open"
+                ? r.status === "open" && (!!dept || !r.dept)
                 : k === "closed"
                   ? r.status === "closed"
                   : k === "teacher"
                     ? r.owner === "instructor" && r.status !== "closed"
-                    : r.status === "in_progress" && r.owner !== "instructor" && (k === "mine" ? r.assignee_id === me : isAdmin || r.assignee_id !== me),
-        [me, isAdmin],
+                    : k === "mine"
+                      ? r.status === "in_progress" && r.owner !== "instructor" && r.assignee_id === me
+                      : // with someone else, or waiting in a department
+                        (r.status === "in_progress" && r.owner !== "instructor" && (isAdmin || r.assignee_id !== me)) || (r.status === "open" && !!r.dept && !dept),
+        [me, isAdmin, dept],
     )
     const scoped = rows.filter((r) => (member === "all" || r.credit?.uid === member || (r.owner !== "instructor" && r.assignee_id === member)) && ofWho(r))
     const counts = useMemo(() => Object.fromEntries((["open", "mine", "in_progress", "teacher", "closed"] as Tab[]).map((k) => [k, scoped.filter((r) => inTab(r, k)).length])) as Record<Tab, number>, [scoped, inTab])
@@ -138,14 +145,14 @@ export default function TicketsPage() {
         // open work: oldest first so the longest-waiting customers get handled first; closed: newest first
         .sort((a, b) => (tab === "closed" ? (b.closed_at || 0) - (a.closed_at || 0) : Number(!!b.overdue) - Number(!!a.overdue) || a.created_at - b.created_at))
     const overdueCount = rows.filter((r) => r.overdue).length
-    const unassignedAges = AGES.map((a) => ({ ...a, n: rows.filter((r) => r.status === "open" && ofWho(r) && ageOf(r).k === a.k).length }))
+    const unassignedAges = AGES.map((a) => ({ ...a, n: rows.filter((r) => inTab(r, "open") && ofWho(r) && ageOf(r).k === a.k).length }))
     const whoCount = (k: "student" | "instructor") => rows.filter((r) => r.status !== "closed" && (k === "instructor" ? r.user_role === "instructor" : r.user_role !== "instructor")).length
 
     return (
         <div className="space-y-6 font-arabic" dir="rtl">
             <div>
                 <h1 className="text-3xl font-black">تذاكر الدعم</h1>
-                <p className="text-muted-foreground text-sm">اللي الآلي محلّهوش. استلم التذكرة وكلّم العميل في نفس الشات لحد ما تقفلها.</p>
+                <p className="text-muted-foreground text-sm">{dept ? `التذاكر اللي الدعم حوّلها لقسم ${deptLabel(dept)}. استلمها وكلّم العميل، أو رجّعها للدعم.` : "اللي الآلي محلّهوش. استلم التذكرة وكلّم العميل في نفس الشات لحد ما تقفلها."}</p>
             </div>
 
             {isAdmin && team.length > 0 && (
@@ -346,6 +353,7 @@ export default function TicketsPage() {
                                 <div className="text-xs font-bold text-muted-foreground flex items-center gap-1.5">
                                     {r.user_role === "instructor" && <span className="rounded-full bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 px-2 py-0.5 text-[10px] font-black">🧑‍🏫 مدرس</span>}
                                     {r.user_role === "guest" && <span className="rounded-full bg-zinc-500/15 px-2 py-0.5 text-[10px] font-black text-zinc-700 dark:text-zinc-300">زائر</span>}
+                                    {r.dept && !dept && <span className="rounded-full bg-sky-500/15 px-2 py-0.5 text-[10px] font-black text-sky-700 dark:text-sky-300">{deptLabel(r.dept)}</span>}
                                     {r.account_stopped && <span className="rounded-full bg-rose-500/15 px-2 py-0.5 text-[10px] font-black text-rose-700 dark:text-rose-300">حساب محظور</span>}
                                     {categoryLabel(r.category)}
                                 </div>

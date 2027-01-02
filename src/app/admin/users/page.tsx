@@ -71,6 +71,14 @@ export default function AdminUsersPage() {
     const [users, setUsers] = useState<any[]>([])
     const [loading, setLoading] = useState(true)
     const [searchTerm, setSearchTerm] = useState("")
+    const [tab, setTab] = useState("pending")
+    // opened from a ticket: that one account
+    useEffect(() => {
+        const id = new URLSearchParams(window.location.search).get("id")
+        if (!id) return
+        setSearchTerm(id)
+        setTab("all")
+    }, [])
     const [selectedUserForRecharge, setSelectedUserForRecharge] = useState<any>(null)
     const [selectedUserForWithdraw, setSelectedUserForWithdraw] = useState<any>(null)
     const [rechargeAmount, setRechargeAmount] = useState("")
@@ -405,7 +413,8 @@ export default function AdminUsersPage() {
             onWithdraw: allowWallet ? (u: any) => setSelectedUserForWithdraw(u) : undefined,
             onToggleVerify: allowVerify ? handleToggleVerify : undefined,
             planInfo: user.role === "instructor" ? instructorPlans[user.id] : undefined,
-            showWallet: canViewWallet,
+            // support sees a student's balance (never a teacher's) and can't change it
+            showWallet: canViewWallet || (can("payments.view") && (user.role || "student") === "student"),
             showContact: canViewContact,
             // Admin only, never on your own account
             onChangeRole: canManageRoles && user.id !== auth.currentUser?.uid
@@ -418,7 +427,8 @@ export default function AdminUsersPage() {
         (roleFilter === "all" || (u.role || "student") === roleFilter) && (
             u.full_name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
             u.email?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-            u.phone?.includes(searchTerm)
+            u.phone?.includes(searchTerm) ||
+            u.id === searchTerm
         )
     )
 
@@ -467,7 +477,7 @@ export default function AdminUsersPage() {
                 <StatCard title="إجمالي الطلاب" value={filteredUsers.filter(u => u.role === 'student').length} icon={GraduationCap} color="text-green-500" />
             </div>
 
-            <Tabs defaultValue="pending" className="w-full">
+            <Tabs value={tab} onValueChange={setTab} className="w-full">
                 <TabsList className="grid w-full md:w-[600px] grid-cols-3">
                     <TabsTrigger value="pending" className="gap-2">
                         بانتظار المراجعة ({PendingUsers.length})

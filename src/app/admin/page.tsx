@@ -20,11 +20,13 @@ import {
     ArrowRight,
     Sparkles,
     ShieldCheck,
-    Coins
+    Coins,
+    LifeBuoy
 } from "lucide-react"
 import Link from "next/link"
 import { useAdminRole } from "@/components/admin/admin-role-context"
 import { PLANS, formatRate, isPlanId } from "@/lib/plans"
+import { isStaffRole, ROLE_SUMMARY } from "@/lib/permissions"
 
 interface PlanRevenueRow {
     planId: string
@@ -79,7 +81,7 @@ function egp(n: number): string {
 }
 
 export default function AdminDashboard() {
-    const { can } = useAdminRole()
+    const { can, role, roleLabel } = useAdminRole()
     const canViewFinance = can("finance.view")
     const [stats, setStats] = useState({
         totalUsers: 0,
@@ -142,7 +144,7 @@ export default function AdminDashboard() {
         fetchAdminStats()
     }, [canViewFinance])
 
-    const hasQuickLinks = can("analytics.view") || can("logs.view") || can("payments.manage") || can("withdrawals.manage")
+    const hasQuickLinks = can("tickets.view") || can("analytics.view") || can("logs.view") || can("payments.manage") || can("withdrawals.manage")
 
     return (
         <div className="space-y-8 font-arabic">
@@ -151,10 +153,10 @@ export default function AdminDashboard() {
                 <div>
                     <h1 className="text-3xl font-black tracking-tight flex items-center gap-3">
                         <span className="p-2 bg-primary/10 text-primary rounded-xl">🛡️</span>
-                        <span>لوحة التحكم الرئيسية للمسؤول</span>
+                        <span>{isStaffRole(role) ? roleLabel : "لوحة التحكم الرئيسية للمسؤول"}</span>
                     </h1>
                     <p className="text-muted-foreground mt-2 text-sm leading-relaxed">
-                        نظرة شاملة على النشاط المالي، العمليات الجارية، وحالة منصة أكاديمية المنارة.
+                        {isStaffRole(role) ? ROLE_SUMMARY[role] : "نظرة شاملة على النشاط المالي، العمليات الجارية، وحالة منصة أكاديمية المنارة."}
                     </p>
                 </div>
                 <div className="flex items-center gap-2.5">
@@ -337,6 +339,21 @@ export default function AdminDashboard() {
                             </CardTitle>
                         </CardHeader>
                         <CardContent className="pt-4 space-y-3">
+                            {can("tickets.view") && (
+                            <Link href="/admin/tickets" className="p-3 rounded-xl border bg-muted/20 hover:bg-muted/40 transition-colors flex items-center justify-between block group">
+                                <div className="flex items-center gap-3">
+                                    <div className="p-2 bg-sky-500/10 text-sky-600 rounded-lg">
+                                        <LifeBuoy className="w-4 h-4" />
+                                    </div>
+                                    <div>
+                                        <h5 className="font-bold text-xs text-foreground group-hover:text-primary transition-colors">تذاكر الدعم</h5>
+                                        <span className="text-[11px] text-muted-foreground">{can("tickets.manage") ? "استلم التذاكر ورد على العملاء" : "اللي الدعم حوّله لقسمك"}</span>
+                                    </div>
+                                </div>
+                                <ArrowRight className="w-4 h-4 text-muted-foreground group-hover:text-primary transition-colors" />
+                            </Link>
+                            )}
+
                             {can("analytics.view") && (
                             <Link
                                 href="/admin/kpis"

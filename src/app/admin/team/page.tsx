@@ -36,7 +36,7 @@ import {
 import { toast } from "sonner"
 import { TablePageSkeleton } from "@/components/skeletons"
 import { useAdminRole } from "@/components/admin/admin-role-context"
-import { getRoleLabel, ROLE_LABELS, STAFF_ROLES, type UserRole } from "@/lib/permissions"
+import { getRoleLabel, isStaffRole, ROLE_LABELS, ROLE_SUMMARY, STAFF_ROLES, type UserRole } from "@/lib/permissions"
 
 interface TeamMember {
     id: string
@@ -714,6 +714,7 @@ export default function AdminTeamPage() {
                                                 ))}
                                             </SelectContent>
                                         </Select>
+                                        {isStaffRole(lookupRole) && <p className="pt-1 text-xs leading-5 text-muted-foreground">{ROLE_SUMMARY[lookupRole]}</p>}
                                     </div>
                                 )}
                             </div>

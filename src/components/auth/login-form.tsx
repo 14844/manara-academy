@@ -123,6 +123,9 @@ export function LoginForm({ onSuccess }: { onSuccess?: () => void } = {}) {
                 return
             }
 
+            // a student on a VPN: the gate comes up now, over whatever page opens next
+            if (sessionData?.vpn) window.dispatchEvent(new Event("manara:vpn"))
+
             // 3. Fetch user profile to determine role
             const profileRef = doc(db, "profiles", userCredential.user.uid)
             console.log("LoginForm: Fetching profile from Firestore...")

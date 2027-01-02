@@ -1,23 +1,26 @@
 import { NextResponse } from "next/server";
 import { requirePermission } from "@/lib/server-auth";
+import { hasPermission } from "@/lib/permissions";
+import { deptOf } from "@/lib/ticket-categories";
 import { supportTeam, tickets } from "@/lib/support-tickets";
-import { isOverdue, platformCredit } from "@/lib/ticket-actions";
+import { isOverdue, platformCredit, staffSees } from "@/lib/ticket-actions";
 
 const dayKey = (ms: number) => new Date(ms).toLocaleDateString("en-CA", { timeZone: "Africa/Cairo" });
 
 /**
  * GET /api/admin/tickets
  *  support member → every ticket (also after a transfer to a teacher)
+ *  finance, content, marketing → only tickets support handed to their department
  *  admin          → + per-member stats + per-teacher stats (open, overdue, avg first reply, sent back)
  * A ticket that is with a teacher counts as solved for whoever transferred it, until it comes back.
  */
 export async function GET(request: Request) {
-    const user = await requirePermission(request, "tickets.manage");
+    const user = await requirePermission(request, "tickets.view");
     if (!user) return NextResponse.json({ error: "غير مصرح" }, { status: 403 });
     const isAdmin = user.role === "admin";
     const now = Date.now();
     const snap = await tickets().orderBy("created_at", "desc").limit(1000).get();
-    const all = snap.docs.map((d) => {
+    const all = snap.docs.filter((d) => staffSees(user.role, d.data())).map((d) => {
         const x = d.data();
         return {
                 id: d.id,
@@ -39,6 +42,7 @@ export async function GET(request: Request) {
                 last_agent_at: x.last_agent_at || null,
                 user_role: x.user_role || null,
                 account_stopped: !!x.account_stopped,
+                dept: x.dept || null,
                 owner: x.owner || "platform",
                 instructor_id: x.instructor_id || null,
                 instructor_name: x.instructor_name || null,
@@ -78,5 +82,5 @@ export async function GET(request: Request) {
         }
         instructors = Object.values(byTeacher).map(({ replies, ...s }: any) => ({ ...s, avg_reply_min: replies.length ? Math.round(replies.reduce((a: number, b: number) => a + b, 0) / replies.length) : null }));
     }
-    return NextResponse.json({ tickets: rows, me: { uid: user.uid, name: user.profile?.full_name || user.email }, isAdmin, team, instructors });
+    return NextResponse.json({ dept: hasPermission(user.role, "tickets.manage") ? null : deptOf(user.role), tickets: rows, me: { uid: user.uid, name: user.profile?.full_name || user.email }, isAdmin, team, instructors });
 }

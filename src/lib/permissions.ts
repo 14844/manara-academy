@@ -31,7 +31,9 @@ export const PERMISSIONS = [
     "settings.manage",       // Platform settings
     "plans.manage",          // Instructor subscription plans: approve requests, assign plans
     "users.manage_roles",    // Change any user's role (admin only — never give to staff)
-    "tickets.manage",        // Support tickets: view, take, note, close
+    "tickets.manage",        // Support tickets: every ticket, hand over to a teacher or a department, retakes
+    "tickets.view",          // The tickets page: a department sees only tickets support handed to it
+    "payments.view",         // A customer's balance, top-up requests and purchases, read only (inside a ticket)
     "team.view",             // Team page: staff members and what each one did (admin only)
 ] as const
 
@@ -49,7 +51,7 @@ export type StaffRole = (typeof STAFF_ROLES)[number]
 export type UserRole = "student" | "instructor" | "teacher_assistant" | "admin" | StaffRole
 
 const ROLE_PERMISSIONS: Record<StaffRole, readonly Permission[]> = {
-    // خدمة العملاء: تشوف بيانات المستخدمين وتراجع/تفعّل/تعلّق الحسابات — بدون أي فلوس
+    // خدمة العملاء: كل التذاكر والحسابات، وتشوف فلوس العميل للقراءة بس من غير ما تغيّر فيها
     support_team: [
         "dashboard.view",
         "users.view",
@@ -58,6 +60,8 @@ const ROLE_PERMISSIONS: Record<StaffRole, readonly Permission[]> = {
         "users.verify",
         "courses.view",
         "tickets.manage",
+        "tickets.view",
+        "payments.view",
     ],
     // المالية: كل ما يخص الفلوس — بدون إدارة الحسابات أو المحتوى
     finance_manager: [
@@ -65,6 +69,9 @@ const ROLE_PERMISSIONS: Record<StaffRole, readonly Permission[]> = {
         "analytics.view",
         "finance.view",
         "users.view",
+        "users.view_contact",
+        "tickets.view",
+        "payments.view",
         "wallet.view",
         "wallet.adjust",
         "payments.manage",
@@ -79,12 +86,14 @@ const ROLE_PERMISSIONS: Record<StaffRole, readonly Permission[]> = {
         "analytics.view",
         "coupons.manage",
         "courses.view",
+        "tickets.view",
     ],
     // مراجعة المحتوى: اعتماد أو رفض الكورسات
     content_reviewer: [
         "dashboard.view",
         "courses.view",
         "courses.review",
+        "tickets.view",
     ],
 }
 
@@ -97,6 +106,14 @@ export const ROLE_LABELS: Record<UserRole, string> = {
     finance_manager: "المدير المالي",
     marketing_team: "فريق التسويق",
     content_reviewer: "مراجع المحتوى",
+}
+
+/** What each job covers, in one line (team page, staff home). */
+export const ROLE_SUMMARY: Record<StaffRole, string> = {
+    support_team: "كل التذاكر، وحسابات الطلاب والمدرسين (تفعيل وحظر وأجهزة)، ويشوف رصيد العميل وطلبات شحنه من غير ما يغيّرها.",
+    finance_manager: "مراجعة الشحن والسحب، الأرصدة والتسويات والباقات، والتذاكر اللي الدعم حوّلها للمالية.",
+    marketing_team: "الكوبونات، أرقام النمو، المدرسين جايين منين، والتذاكر اللي اتحولت للتسويق. من غير فلوس ولا أرقام تليفونات.",
+    content_reviewer: "مراجعة الكورسات واعتمادها أو رفضها، والتذاكر اللي اتحولت لمراجعة المحتوى.",
 }
 
 export function isStaffRole(role: unknown): role is StaffRole {
@@ -151,7 +168,7 @@ export const ADMIN_ROUTE_PERMISSIONS: { href: string; permission: Permission }[]
     { href: "/admin/plans", permission: "plans.manage" },
     { href: "/admin/team", permission: "team.view" },
     { href: "/admin/tree", permission: "team.view" },
-    { href: "/admin/tickets", permission: "tickets.manage" },
+    { href: "/admin/tickets", permission: "tickets.view" },
     { href: "/admin", permission: "dashboard.view" },
 ]
 

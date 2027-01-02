@@ -7,7 +7,7 @@ import { getServerAuth, getSupportAuth } from "@/lib/server-auth";
 import { hasPermission } from "@/lib/permissions";
 import { hasDepartment, resolveTeacher } from "@/lib/teacher-auth";
 import { supportMembers } from "@/lib/teacher-team";
-import { speaker, teacherActor, teacherHolder } from "@/lib/ticket-actions";
+import { speaker, staffSees, teacherActor, teacherHolder } from "@/lib/ticket-actions";
 import { appendChat, chatKey, chats, publicChat, tickets } from "@/lib/support-tickets";
 import { MAX_CHAT_IMAGES } from "@/lib/ticket-categories";
 
@@ -26,7 +26,8 @@ const PATH = /^support\/([A-Za-z0-9_-]{8,140})\/[A-Za-z0-9-]{10,60}\.(png|jpg|we
 const EXT: Record<string, string> = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp" };
 const BOT_NOTE = "أنا الآلي ومبقدرش أقرأ الصور 🙏 اكتبلي المشكلة بالكلام وأنا أساعدك. ولو شكوتك اتحولت لفريق الدعم، هيقدروا يشوفوا الصورة.";
 
-const isStaff = (u: any) => !!u && hasPermission(u.role, "tickets.manage");
+/** Support sees every chat's pictures; a department only those of tickets handed to it. */
+const isSupport = (u: any) => !!u && hasPermission(u.role, "tickets.manage");
 
 /** The teacher of the ticket, or a member of his support department. */
 async function teacherSide(user: any, instructorId?: string) {
@@ -52,7 +53,7 @@ export async function POST(request: Request) {
         if (!t?.chat_key || t.status === "closed") return NextResponse.json({ error: "التذكرة مقفولة" }, { status: 400 });
         const teacher = await teacherSide(user, t.instructor_id);
         const holds = !!teacher && t.owner === "instructor" && teacherHolder(t, await supportMembers(t.instructor_id))?.uid === user.uid;
-        const support = isStaff(user) && t.owner !== "instructor" && t.assignee_id === user.uid;
+        const support = staffSees(user.role, t) && t.owner !== "instructor" && t.assignee_id === user.uid;
         if (!holds && !support) return NextResponse.json({ error: "اللي ماسك التذكرة بس يقدر يبعت" }, { status: 403 });
         key = t.chat_key;
         asAgent = holds ? { ...speaker(teacherActor(teacher!)), by_team: "instructor" } : { by_name: user.profile?.full_name || user.email || "الدعم", by_team: "platform" };
@@ -102,10 +103,10 @@ export async function GET(request: Request) {
     const key = m[1];
     const user = await getServerAuth(request).catch(() => null);
 
-    let allowed = isStaff(user) || (SID.test(sid) && chatKey((user || (await getSupportAuth(request)))?.uid, sid) === key);
+    let allowed = isSupport(user) || (SID.test(sid) && chatKey((user || (await getSupportAuth(request)))?.uid, sid) === key);
     if (!allowed && user) {
         const t = await tickets().where("chat_key", "==", key).limit(1).get();
-        allowed = !t.empty && !!(await teacherSide(user, t.docs[0].data().instructor_id));
+        allowed = !t.empty && (staffSees(user.role, t.docs[0].data()) || !!(await teacherSide(user, t.docs[0].data().instructor_id)));
     }
     if (!allowed) return new NextResponse("Forbidden", { status: 403 });
 

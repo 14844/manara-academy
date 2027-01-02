@@ -6,6 +6,8 @@ import { supportMembers } from "@/lib/teacher-team";
 import { accountState } from "@/lib/account-block";
 import { logTeacher } from "@/lib/teacher-log";
 import type { TeacherUser } from "@/lib/teacher-auth";
+import { hasPermission } from "@/lib/permissions";
+import { TICKET_DEPTS, deptLabel, deptOf, type TicketDept } from "@/lib/ticket-categories";
 
 /**
  * Ticket actions shared by platform support (/api/admin/tickets/:id) and teachers (/api/instructor/requests/:id).
@@ -47,9 +49,33 @@ export function isOverdue(t: any, now = Date.now()) {
     return t?.owner === "instructor" && t.status !== "closed" && !t.instructor_first_reply_at && now > (t.instructor_due_at || Infinity);
 }
 
-/** Platform support (tickets.manage) follows every ticket, also after a transfer. The teacher side sees only tickets sent to that teacher. */
+/** Platform support and the admin. The other departments (finance, content, marketing) only work on what support hands them. */
+const isSupport = (a: Actor) => a.side === "platform" && hasPermission(a.role, "tickets.manage");
+export const staffSees = (role: unknown, t: any) => hasPermission(role, "tickets.manage") || (!!t?.dept && hasPermission(role, "tickets.view") && t.dept === deptOf(role));
+
+/** Platform support follows every ticket, also after a transfer. A department, or a teacher, sees only tickets sent to them. */
 export function canSee(t: any, a: Actor) {
-    return a.side === "platform" || t.instructor_id === a.teacher?.uid;
+    return a.side === "platform" ? staffSees(a.role, t) : t.instructor_id === a.teacher?.uid;
+}
+
+/** The customer's money, read only: a student's balance, top-ups and purchases; a teacher's withdrawals. */
+async function moneyOf(t: any, a: Actor) {
+    if (!t.user_id || a.side !== "platform" || !hasPermission(a.role, "payments.view")) return null;
+    const teacher = t.user_role === "instructor";
+    const [priv, asks, enr] = await Promise.all([
+        adminDb.doc(`profiles_private/${t.user_id}`).get(),
+        adminDb.collection(teacher ? "withdrawal_requests" : "wallet_requests").where(teacher ? "instructor_id" : "student_id", "==", t.user_id).limit(200).get(),
+        teacher ? null : adminDb.collection("enrollments").where("student_id", "==", t.user_id).limit(100).get(),
+    ]);
+    const newest = (x: any, y: any) => String(y.at).localeCompare(String(x.at));
+    const buys = (enr?.docs || []).map((d) => ({ course_id: String(d.data().course_id), amount: Number(d.data().paid_amount || 0), status: d.data().status || "", at: d.data().enrolled_at || d.data().created_at || "" })).sort(newest).slice(0, 5);
+    const titles = await lessonTitles(buys.map((b) => b.course_id));
+    return {
+        teacher,
+        balance: !teacher || hasPermission(a.role, "wallet.view") ? Number(priv.data()?.wallet_balance || 0) : null,
+        requests: asks.docs.map((d) => ({ id: d.id, amount: Number(d.data().amount || d.data().net_amount || 0), status: d.data().status || "", from: teacher ? "" : d.data().sender_number || "", at: d.data().created_at || d.data().requested_at || "" })).sort(newest).slice(0, 5),
+        purchases: buys.map((b) => ({ ...b, title: titles[b.course_id]?.title || b.course_id })),
+    };
 }
 
 async function lessonTitles(courseIds: string[]) {
@@ -76,14 +102,17 @@ export async function ticketDetail(id: string, a: Actor): Promise<Result> {
     const holder = withTeacher ? teacherHolder(t, support) : null;
     if (withTeacher) Object.assign(t, { assignee_id: holder?.uid || null, assignee_name: holder?.name || null });
     const isOwner = !!a.teacher?.actor.isOwner;
-    if (a.side === "instructor") delete t.phone_accounts;
-    const [account, chat, ev] = await Promise.all([
-        t.user_id ? accountState(t.user_id).catch(() => null) : null,t.chat_key ? chats().doc(t.chat_key).get() : null, s.ref.collection("events").orderBy("at", "asc").limit(300).get()]);
+    const support_ = isSupport(a);
+    if (!support_) delete t.phone_accounts;
+    const [money, account, chat, ev] = await Promise.all([
+        moneyOf(t, a),
+        t.user_id ? accountState(t.user_id).catch(() => null) : null,
+        t.chat_key ? chats().doc(t.chat_key).get() : null, s.ref.collection("events").orderBy("at", "asc").limit(300).get()]);
 
     // the student's courses (for transfer) and submitted exams (for retakes)
     let student_courses: any[] = [];
     let student_exams: any[] = [];
-    if (t.user_id) {
+    if (t.user_id && (support_ || a.side === "instructor")) {
         const [enr, subs] = await Promise.all([
             a.side === "platform" ? adminDb.collection("enrollments").where("student_id", "==", t.user_id).limit(50).get() : null,
             adminDb.collection("submissions").where("student_id", "==", t.user_id).limit(200).get(),
@@ -109,8 +138,8 @@ export async function ticketDetail(id: string, a: Actor): Promise<Result> {
     return ok({
         ticket: { id: s.id, ...t, overdue: isOverdue(t) },
         messages: chat?.data()?.messages || [],
-        // the teacher team's internal notes are their own business
-        events: ev.docs.map((d) => ({ id: d.id, ...(d.data() as any) })).filter((e) => !(a.side === "platform" && e.type === "note" && e.meta?.team === "instructor")),
+        // internal notes stay with the side that wrote them: the teacher's team, or the platform's
+        events: ev.docs.map((d) => ({ id: d.id, ...(d.data() as any) })).filter((e) => e.type !== "note" || (e.meta?.team === "instructor") === (a.side === "instructor")),
         me: a.uid,
         side: a.side,
         isAdmin: a.role === "admin",
@@ -126,7 +155,10 @@ export async function ticketDetail(id: string, a: Actor): Promise<Result> {
         student_courses,
         student_exams,
         // why it was stopped is for the platform team only
-        account: account?.stopped ? { stopped: true, block: a.side === "platform" ? account.block : null } : null,
+        account: account?.stopped ? { stopped: true, block: support_ ? account.block : null } : null,
+        money,
+        // support and the admin: everything; a department: answer, note, close, or give it back
+        can_support: support_,
     });
 }
 
@@ -145,10 +177,11 @@ export async function ticketAction(id: string, a: Actor, body: any, request?: Re
     if (t.status === "closed") return err(400, "التذكرة مقفولة");
     let title = "";
     const allowedHere: Record<Side, string[]> = {
-        platform: ["take", "assign", "takeback", "message", "note", "close", "transfer", "retake"],
+        platform: ["take", "assign", "takeback", "message", "note", "close", "transfer", "retake", "dept"],
         instructor: ["take", "assign", "message", "note", "close", "return", "retake"],
     };
     if (!allowedHere[a.side].includes(action)) return err(400, "إجراء غير معروف");
+    if (a.side === "platform" && !isSupport(a) && !["take", "message", "note", "close", "dept"].includes(action)) return err(403, "ده شغل فريق الدعم");
 
     if (a.side === "instructor") {
         if (t.owner !== "instructor") return err(400, "الطلب ده رجع لدعم المنصة");
@@ -175,7 +208,8 @@ export async function ticketAction(id: string, a: Actor, body: any, request?: Re
                 if (action !== "takeback" && d.owner === "instructor") throw new Error("WITH_TEACHER");
                 if (action === "take" && d.assignee_id) throw new Error(`TAKEN:${d.assignee_name}`);
                 if (action === "takeback" && !(d.owner === "instructor" && (isOverdue(d, now) || a.role === "admin"))) throw new Error("NOT_OVERDUE");
-                tx.update(ref, { status: "in_progress", owner: "platform", assignee_id: target.uid, assignee_name: target.name, assigned_at: now, assigned_by_name: action === "assign" ? a.name : null, updated_at: now });
+                // support taking a ticket back from a department brings it back to support
+                tx.update(ref, { status: "in_progress", owner: "platform", dept: isSupport(a) ? null : d.dept || null, assignee_id: target.uid, assignee_name: target.name, assigned_at: now, assigned_by_name: action === "assign" ? a.name : null, updated_at: now });
                 return d;
             });
         } catch (e: any) {
@@ -237,6 +271,25 @@ export async function ticketAction(id: string, a: Actor, body: any, request?: Re
             }
             await addEvent(id, { type: "closed", text, by: a.uid, by_name: a.name, meta: { outcome, side: a.side, ...(publicText ? { public: publicText } : {}) } });
             title = `قفل تذكرة #${t.number} (${outcome === "solved" ? "اتحلت" : "متحلتش"})`;
+        } else if (action === "dept") {
+            // support → a department, or the department → back to whoever sent it
+            const out_ = isSupport(a);
+            const dept = (out_ ? String(body?.dept || "") : "") as TicketDept | "";
+            if (out_ && !Object.hasOwn(TICKET_DEPTS, dept)) return err(400, "اختار القسم");
+            if (text.length < 3) return err(400, out_ ? "اكتب المطلوب من القسم" : "اكتب عملت إيه أو رجّعتها ليه");
+            const backTo = !out_ && t.dept_by ? { uid: t.dept_by, name: t.dept_by_name || "الدعم" } : null;
+            await ref.update({
+                dept: dept || null,
+                status: backTo ? "in_progress" : "open",
+                assignee_id: backTo?.uid || null,
+                assignee_name: backTo?.name || null,
+                assigned_at: backTo ? now : null,
+                ...(out_ ? { dept_by: a.uid, dept_by_name: a.name } : {}),
+                updated_at: now,
+            });
+            await addEvent(id, { type: "note", text: `${out_ ? `حوّلها لقسم ${deptLabel(dept)}` : `رجّعها من ${deptLabel(t.dept)} للدعم`}: ${text}`, by: a.uid, by_name: a.name, meta: { team: "platform" } });
+            if (t.chat_key) await appendChat(t.chat_key, [{ role: "system", text: out_ ? `📌 حوّلنا شكوتك لقسم ${deptLabel(dept)}، وهيردوا عليك هنا في نفس المحادثة.` : "📌 شكوتك رجعت لفريق الدعم، وهيكمل معاك هنا في نفس المحادثة." }], { agent_name: backTo?.name || null });
+            title = out_ ? `تحويل تذكرة #${t.number} لقسم ${deptLabel(dept)}` : `رجوع تذكرة #${t.number} للدعم`;
         } else if (action === "transfer") {
             const courseId = String(body?.courseId || "");
             if (!t.user_id) return err(400, "العميل زائر ومش مسجل، فمينفعش نحوّلها لمدرس");

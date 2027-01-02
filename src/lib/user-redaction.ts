@@ -21,8 +21,13 @@ export function redactUserForRole(userDoc: Record<string, any>, role: UserRole):
     if (!hasPermission(role, "users.view_contact")) {
         for (const f of CONTACT_FIELDS) delete out[f];
     }
+    // a parent's number is for the people who handle the account, not for everyone who can call the student
+    if (!hasPermission(role, "users.manage_status")) delete out.parent_phone;
     if (!hasPermission(role, "wallet.view")) {
+        // support answers "where is my money": a student's balance, never a teacher's
+        const balance = hasPermission(role, "payments.view") && (userDoc.role || "student") === "student";
         for (const key of Object.keys(out)) {
+            if (key === "wallet_balance" && balance) continue;
             if (MONEY_FIELDS.includes(key) || MONEY_FIELD_PATTERN.test(key)) delete out[key];
         }
     }

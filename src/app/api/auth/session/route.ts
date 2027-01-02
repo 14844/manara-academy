@@ -9,6 +9,7 @@ import { endedSessionId, getServerAuth, logActor } from "@/lib/server-auth";
 import { computeDeviceBinding } from "@/lib/device-binding";
 import { ADMIN_CLAIM } from "@/lib/admin-code";
 import { isStopped } from "@/lib/account-status";
+import { studentOnVpn } from "@/lib/vpn";
 import type { ActivityLogInput } from "@/lib/activity-logger";
 import { lockRemaining, lockScope, lockText, trustBrowser, TRUST_COOKIE } from "@/lib/login-lockout";
 
@@ -79,6 +80,7 @@ export async function POST(request: Request) {
 
         // a stopped student or teacher may sign in to one thing: the support chat (getServerAuth refuses them everywhere else)
         let stopped = false;
+        let vpn = false;
         await adminDb.runTransaction(async (t) => {
             stopped = false;
             const [profileSnap, privateSnap] = await Promise.all([
@@ -96,6 +98,7 @@ export async function POST(request: Request) {
             };
 
             // Admin and staff (backoffice) roles default to "active"; explicit blocked/suspended/rejected still stops them.
+            vpn = studentOnVpn(request, { role: profile.role || "student", profile: priv });
             const status = priv.status || (isBackofficeRole(profile.role) ? "active" : "pending");
             if (isStopped(status)) {
                 if (profile.role !== "student" && profile.role !== "instructor") throw new Error("STATUS_STOPPED");
@@ -168,7 +171,7 @@ export async function POST(request: Request) {
             metadata: { device_id: deviceId.slice(0, 32), bound_device_id: boundDeviceId, session_id_prefix: effectiveSessionId.slice(0, 13) }
         }, request);
 
-        return NextResponse.json({ status: 'success', sessionId: effectiveSessionId, ...(stopped ? { stopped: true } : {}) });
+        return NextResponse.json({ status: 'success', sessionId: effectiveSessionId, ...(stopped ? { stopped: true } : {}), ...(vpn && !stopped ? { vpn: true } : {}) });
     } catch (error: any) {
         if (error.message === "STATUS_STOPPED") {
             await logServerActivity({

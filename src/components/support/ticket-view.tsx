@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
 import { Input } from "@/components/ui/input"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog"
-import { MAX_CHAT_IMAGES, categoryLabel } from "@/lib/ticket-categories"
+import { MAX_CHAT_IMAGES, TICKET_DEPTS, categoryLabel, deptLabel, type TicketDept } from "@/lib/ticket-categories"
 
 type Msg = { role: "user" | "assistant" | "agent" | "system"; text: string; at: number; by_name?: string; by_team?: string; by_member?: boolean; image?: string }
 type Ev = { id: string; type: string; text?: string; by_name?: string; at: number; meta?: any }
@@ -24,6 +24,13 @@ type Data = {
     team?: { uid: string; name: string }[]
     student_courses: { course_id: string; title: string; status?: string }[]
     student_exams: Exam[]
+    can_support?: boolean
+    money?: {
+        teacher: boolean
+        balance: number | null
+        requests: { id: string; amount: number; status: string; from: string; at: string }[]
+        purchases: { course_id: string; title: string; amount: number; status: string; at: string }[]
+    } | null
     account?: { stopped: boolean; block: { reason: string; by_name: string; at: number } | null } | null
 }
 
@@ -45,6 +52,8 @@ const EV_LABEL: Record<string, string> = {
     takeback: "المنصة استرجعتها",
     retake: "إعادة امتحان",
 }
+const MONEY_STATUS: Record<string, string> = { pending: "مستني مراجعة", approved: "اتقبل", paid: "اتحول", rejected: "اترفض" }
+const day = (v: string) => (v && !Number.isNaN(Date.parse(v)) ? new Date(v).toLocaleDateString("ar-EG", { day: "numeric", month: "short" }) : "")
 const RETAKE_REASONS = ["ظرف صحي", "النت فصل أثناء الامتحان", "مشكلة في الجهاز", "ظرف عائلي"]
 
 function Row({ label, value, block, tone }: { label: string; value?: React.ReactNode; block?: boolean; tone?: string }) {
@@ -66,7 +75,7 @@ export function TicketView({ id, side }: { id: string; side: "platform" | "instr
     const [busy, setBusy] = useState(false)
     const [text, setText] = useState("")
     const [noteMode, setNoteMode] = useState(false)
-    const [dialog, setDialog] = useState<null | "close" | "transfer" | "return" | "retake">(null)
+    const [dialog, setDialog] = useState<null | "close" | "transfer" | "return" | "retake" | "dept">(null)
     const [outcome, setOutcome] = useState<"solved" | "unsolved">("solved")
     const [resolution, setResolution] = useState("")
     const [publicText, setPublicText] = useState("")
@@ -176,6 +185,7 @@ export function TicketView({ id, side }: { id: string; side: "platform" | "instr
     const canRetake = !closed && !!t.user_id && data.student_exams.length > 0 && (mine || (platform && data.isAdmin))
     const canAssign = !closed && (platform ? data.isAdmin && !withTeacher : isOwner && withTeacher && !!data.team)
     const canTransfer = platform && !closed && mine && !!t.user_id && data.student_courses.length > 0
+    const canDept = platform && !closed && mine
     const canTakeBack = platform && !closed && withTeacher && (t.overdue || data.isAdmin)
 
     const status = closed
@@ -192,7 +202,9 @@ export function TicketView({ id, side }: { id: string; side: "platform" | "instr
             ? mine
                 ? "معاك إنت. لازم تقفلها بنفسك."
                 : `مع ${t.assignee_name}`
-            : "محدش استلمها لسه"
+            : t.dept
+              ? `عند قسم ${deptLabel(t.dept)}، لسه محدش استلمها`
+              : "محدش استلمها لسه"
 
     return (
         <div className="font-arabic space-y-4" dir="rtl">
@@ -245,7 +257,7 @@ export function TicketView({ id, side }: { id: string; side: "platform" | "instr
                             )}
                             {((platform && !closed && !withTeacher && !t.assignee_id && !data.isAdmin) || canTake) && (
                                 <Button size="sm" onClick={() => act("take")} disabled={busy} className="gap-1.5">
-                                    <Hand className="h-4 w-4" /> {platform ? "استلم التذكرة" : "استلم الطلب"}
+                                    <Hand className="h-4 w-4" /> {platform ? (t.dept && data.can_support ? "رجّعها ليا" : "استلم التذكرة") : "استلم الطلب"}
                                 </Button>
                             )}
                             {canTakeBack && (
@@ -256,6 +268,11 @@ export function TicketView({ id, side }: { id: string; side: "platform" | "instr
                             {canTransfer && (
                                 <Button size="sm" onClick={() => openDialog("transfer")} disabled={busy} className="gap-1.5 bg-indigo-600 hover:bg-indigo-700 text-white">
                                     <Forward className="h-4 w-4" /> حوّل للمدرس
+                                </Button>
+                            )}
+                            {canDept && (
+                                <Button size="sm" variant="secondary" onClick={() => openDialog("dept")} disabled={busy} className="gap-1.5 font-bold">
+                                    {data.can_support ? <Forward className="h-4 w-4" /> : <Undo2 className="h-4 w-4" />} {data.can_support ? "حوّل لقسم" : "رجّعها للدعم"}
                                 </Button>
                             )}
                             {canRetake && (
@@ -404,10 +421,15 @@ export function TicketView({ id, side }: { id: string; side: "platform" | "instr
                         <a href={`https://wa.me/2${t.phone}`} target="_blank" rel="noopener noreferrer" className="flex items-center gap-2 font-bold text-emerald-600" dir="ltr">
                             <Phone className="h-4 w-4" /> {t.phone}
                         </a>
+                        {data.can_support && t.user_id && (
+                            <Link href={`/admin/users?id=${t.user_id}`} className="inline-flex items-center gap-2 text-xs font-bold text-primary">
+                                <User className="h-4 w-4" /> افتح حسابه
+                            </Link>
+                        )}
                         {data.account?.stopped && (
                             <div className="space-y-2 rounded-xl bg-rose-500/10 p-3 text-xs leading-5">
                                 <p className="font-black text-rose-700 dark:text-rose-300">الحساب محظور من المنصة</p>
-                                {platform && (
+                                {data.can_support && (
                                     <>
                                         <p>{data.account.block?.reason ? `السبب: ${data.account.block.reason}` : "السبب مش متسجل (اتحظر قبل ما نسجّل الأسباب)."}</p>
                                         {data.account.block && <p className="text-muted-foreground">{data.account.block.by_name} • {fmt(data.account.block.at)}</p>}
@@ -425,6 +447,41 @@ export function TicketView({ id, side }: { id: string; side: "platform" | "instr
                             </p>
                         )}
                     </div>
+
+                    {data.money && (
+                        <div className="rounded-2xl border bg-card p-4 text-sm space-y-3">
+                            {data.money.balance !== null && (
+                                <div className="flex items-center justify-between font-black">
+                                    <span>الرصيد</span>
+                                    <span>{data.money.balance.toLocaleString("ar-EG")} ج.م</span>
+                                </div>
+                            )}
+                            <div className="space-y-1.5 text-xs">
+                                <div className="text-[11px] font-bold text-muted-foreground">{data.money.teacher ? "آخر طلبات السحب" : "آخر طلبات الشحن"}</div>
+                                {data.money.requests.length === 0 && <p className="text-muted-foreground">مفيش</p>}
+                                {data.money.requests.map((r) => (
+                                    <div key={r.id} className="flex items-start justify-between gap-2">
+                                        <span>
+                                            <b>{r.amount.toLocaleString("ar-EG")} ج.م</b> • {day(r.at)}
+                                            {r.from && <span className="block text-muted-foreground">من {r.from}</span>}
+                                        </span>
+                                        <b className={r.status === "pending" ? "text-amber-700 dark:text-amber-300" : r.status === "rejected" ? "text-rose-700 dark:text-rose-300" : "text-emerald-700 dark:text-emerald-300"}>{MONEY_STATUS[r.status] || r.status}</b>
+                                    </div>
+                                ))}
+                            </div>
+                            {data.money.purchases.length > 0 && (
+                                <div className="space-y-1.5 text-xs">
+                                    <div className="text-[11px] font-bold text-muted-foreground">آخر الاشتراكات</div>
+                                    {data.money.purchases.map((p) => (
+                                        <div key={p.course_id} className="flex items-start justify-between gap-2">
+                                            <span className="min-w-0 truncate">{p.title}</span>
+                                            <b className="shrink-0">{p.amount.toLocaleString("ar-EG")} ج.م</b>
+                                        </div>
+                                    ))}
+                                </div>
+                            )}
+                        </div>
+                    )}
 
                     <div className="rounded-2xl border bg-card p-4 text-sm">
                         <div className="text-[11px] text-muted-foreground font-bold mb-2">التفاصيل</div>
@@ -546,6 +603,38 @@ export function TicketView({ id, side }: { id: string; side: "platform" | "instr
                             className="bg-indigo-600 hover:bg-indigo-700 text-white"
                         >
                             حوّل
+                        </Button>
+                        <Button variant="outline" onClick={() => setDialog(null)}>
+                            إلغاء
+                        </Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
+
+            {/* support → department, department → support */}
+            <Dialog open={dialog === "dept"} onOpenChange={(o) => !o && setDialog(null)}>
+                <DialogContent className="font-arabic" dir="rtl">
+                    <DialogHeader>
+                        <DialogTitle>{data.can_support ? "تحويل التذكرة لقسم" : "رجّع التذكرة للدعم"}</DialogTitle>
+                        <DialogDescription>{data.can_support ? "القسم هيكلم العميل في نفس المحادثة، وإنت هتفضل شايف التذكرة." : "اللي حوّلها من الدعم هيكمل مع العميل."}</DialogDescription>
+                    </DialogHeader>
+                    <div className="space-y-2">
+                        {data.can_support &&
+                            (Object.keys(TICKET_DEPTS) as TicketDept[]).map((k) => (
+                                <button key={k} onClick={() => setPick(k)} className={`w-full rounded-xl px-3 py-2.5 text-right text-sm ${pick === k ? "bg-primary/10 ring-1 ring-primary" : "bg-muted/60"}`}>
+                                    <b>{TICKET_DEPTS[k].label}</b> <span className="text-xs text-muted-foreground">{TICKET_DEPTS[k].hint}</span>
+                                </button>
+                            ))}
+                        <Textarea value={reason} onChange={(e) => setReason(e.target.value)} maxLength={500} placeholder={data.can_support ? "المطلوب منهم (العميل مش هيشوفه)" : "عملت إيه، أو رجّعتها ليه (العميل مش هيشوفه)"} />
+                    </div>
+                    <DialogFooter className="gap-2">
+                        <Button
+                            disabled={busy || reason.trim().length < 3 || (data.can_support && !pick)}
+                            onClick={async () => {
+                                if (await act("dept", { dept: pick, text: reason })) setDialog(null)
+                            }}
+                        >
+                            {data.can_support ? "حوّل" : "رجّعها"}
                         </Button>
                         <Button variant="outline" onClick={() => setDialog(null)}>
                             إلغاء

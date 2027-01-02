@@ -44,6 +44,16 @@ export const TICKET_STATUS_LABEL: Record<TicketStatus, string> = {
     closed: "مقفولة",
 }
 
+/** Departments support can hand a ticket to, when the fix is in their hands and not support's. */
+export const TICKET_DEPTS = {
+    finance: { role: "finance_manager", label: "المالية", hint: "شحن، سحب، استرداد، باقات" },
+    content: { role: "content_reviewer", label: "مراجعة المحتوى", hint: "اعتماد كورس أو رفضه" },
+    marketing: { role: "marketing_team", label: "التسويق", hint: "كوبونات وعروض" },
+} as const
+export type TicketDept = keyof typeof TICKET_DEPTS
+export const deptOf = (role: unknown) => (Object.keys(TICKET_DEPTS) as TicketDept[]).find((k) => TICKET_DEPTS[k].role === role) || null
+export const deptLabel = (d: unknown) => TICKET_DEPTS[d as TicketDept]?.label || ""
+
 export function categoryLabel(id: string) {
     const c = TICKET_CATEGORIES.find((x) => x.id === id)
     return c ? `${c.icon} ${c.label}` : id
