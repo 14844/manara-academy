@@ -39,12 +39,16 @@ export function LoginForm({ onSuccess }: { onSuccess?: () => void } = {}) {
     const searchParams = useSearchParams()
     const [isLoading, setIsLoading] = useState(false)
     const [showPassword, setShowPassword] = useState(false)
+    // admin only, from a new browser: the code sent to his inbox
+    const [needCode, setNeedCode] = useState(false)
+    const [code, setCode] = useState("")
 
     useEffect(() => {
         const error = searchParams.get('error')
         if (error === 'session_conflict') {
             toast.error("تنبيه: تم تسجيل الدخول من جهاز آخر. تم تسجيل خروجك من الجلسة السابقة لضمان أمان حسابك.")
         }
+        if (error === 'admin_step') toast.info("زوّدنا حماية حساب الأدمن. سجّل دخول مرة واحدة من جديد.")
         if (getLabsNext()) {
             toast.info("المعامل للأعضاء بس — سجّل دخول أو اعمل حساب مجاني علشان تدخل")
         }
@@ -66,9 +70,15 @@ export function LoginForm({ onSuccess }: { onSuccess?: () => void } = {}) {
             const loginRes = await fetch('/api/auth/login', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ email, password: values.password }),
+                body: JSON.stringify({ email, password: values.password, ...(needCode ? { code } : {}) }),
             })
             const loginData = await loginRes.json().catch(() => ({}))
+            if (loginRes.ok && loginData.needCode) {
+                setNeedCode(true)
+                setCode("")
+                toast.success("بعتنا كود على إيميلك")
+                return
+            }
             if (!loginRes.ok || !loginData.token) {
                 const e: any = new Error(loginData.error || "البريد الإلكتروني أو كلمة المرور غير صحيحة")
                 e.code = 'manara/login'
@@ -198,6 +208,15 @@ export function LoginForm({ onSuccess }: { onSuccess?: () => void } = {}) {
     return (
         <Form {...form}>
             <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
+                {needCode && (
+                    <div className="space-y-2">
+                        <label htmlFor="admin-code" className="text-sm font-medium">الكود اللي وصلك على الإيميل</label>
+                        <Input id="admin-code" autoFocus inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} dir="ltr" placeholder="000000" className="h-14 text-center text-2xl font-bold tracking-[0.4em]" />
+                        <p className="text-sm text-muted-foreground">بنطلبه مرة واحدة لكل متصفح جديد. لو مالقيتوش بص على الرسايل المزعجة (Spam).</p>
+                        <button type="button" onClick={() => { setNeedCode(false); setCode("") }} className="min-h-11 text-sm font-bold underline-offset-4 hover:underline">ارجع أو اطلب كود جديد</button>
+                    </div>
+                )}
+                <div className={needCode ? "hidden" : "space-y-4"}>
                 <FormField
                     control={form.control}
                     name="email"
@@ -244,7 +263,8 @@ export function LoginForm({ onSuccess }: { onSuccess?: () => void } = {}) {
                         </FormItem>
                     )}
                 />
-                <Button type="submit" className="h-12 w-full text-base font-bold" disabled={isLoading}>
+                </div>
+                <Button type="submit" className="h-12 w-full text-base font-bold" disabled={isLoading || (needCode && code.length !== 6)}>
                     {isLoading && <Loader2 className="ml-2 h-4 w-4 animate-spin" />}
                     تسجيل الدخول
                 </Button>

@@ -7,6 +7,7 @@ import { errorText, logServerActivity } from "@/lib/server-activity-logger";
 import { isBackofficeRole } from "@/lib/permissions";
 import { endedSessionId, getServerAuth, logActor } from "@/lib/server-auth";
 import { computeDeviceBinding } from "@/lib/device-binding";
+import { ADMIN_CLAIM } from "@/lib/admin-code";
 import type { ActivityLogInput } from "@/lib/activity-logger";
 import { lockRemaining, lockScope, lockText, trustBrowser, TRUST_COOKIE } from "@/lib/login-lockout";
 
@@ -95,6 +96,8 @@ export async function POST(request: Request) {
             if (status === "blocked" || status === "suspended" || status === "rejected") {
                 throw new Error("STATUS_STOPPED");
             }
+            // signed in to Firebase directly, without our login page and its second step
+            if (profile.role === "admin" && decoded[ADMIN_CLAIM] !== true) throw new Error("ADMIN_STEP");
 
             const now = new Date().toISOString();
             const updatePrivateData: any = {
@@ -171,6 +174,10 @@ export async function POST(request: Request) {
                 error_message: "الحساب موقوف أو معلق",
             }, request);
             return NextResponse.json({ error: "تم رفض أو إيقاف هذا الحساب. يرجى التواصل مع الإدارة" }, { status: 403 });
+        }
+        if (error.message === "ADMIN_STEP") {
+            await logServerActivity({ action: "admin_login_refused", category: "security", title: "محاولة دخول أدمن من بره صفحة الدخول", description: `محاولة فتح جلسة أدمن من غير خطوة التأكيد (${actor.user_email})`, status: "failed", ...actor }, request);
+            return NextResponse.json({ error: "ادخل من صفحة تسجيل الدخول" }, { status: 403 });
         }
         if (error.message === "DEVICE_LIMIT_REACHED") {
             await logServerActivity({

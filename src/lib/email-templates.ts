@@ -59,6 +59,21 @@ export function passwordResetEmail(o: { name?: string | null; url: string }) {
     };
 }
 
+export function adminCodeEmail(code: string) {
+    const notes = ["الكود شغال 10 دقايق ولمرة واحدة.", "لو مش إنت اللي بتدخل، يبقى حد عرف كلمة المرور: غيّرها فورًا وماتديش الكود لحد."];
+    return {
+        subject: `كود دخول الأدمن: ${code}`,
+        html: layout({
+            preview: "الكود شغال 10 دقايق",
+            title: "كود الدخول",
+            paragraphs: ["في محاولة دخول لحساب الأدمن من متصفح جديد. اكتب الكود ده في صفحة الدخول:", `<span dir="ltr" style="display:block;text-align:center;font-size:34px;font-weight:bold;letter-spacing:8px;color:#12243d;">${code}</span>`],
+            button: { label: "افتح المنصة", url: `${SITE_URL}/login` },
+            notes,
+        }),
+        text: `كود دخول الأدمن في أكاديمية المنارة: ${code}\n\n${notes.join("\n")}`,
+    };
+}
+
 export function passwordLimitEmail(o: { name?: string | null; message: string; from: string }) {
     const hello = helloTo(o.name);
     const notes = ["لو مش إنت اللي بتغيّر كلمة المرور، كلم الدعم فورًا وغيّر باسورد إيميلك كمان."];

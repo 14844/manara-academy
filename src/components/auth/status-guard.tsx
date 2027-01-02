@@ -87,6 +87,14 @@ export function StatusGuard({ children }: { children: React.ReactNode }) {
                     console.error("StatusGuard: Error fetching public profile:", e);
                 }
 
+                // An admin sign-in from before the second step: ask for one fresh login
+                if (role === "admin" && (await user.getIdTokenResult()).claims.av !== true) {
+                    await fetch('/api/auth/session', { method: 'DELETE' }).catch(() => {})
+                    await auth.signOut()
+                    window.location.replace("/login?error=admin_step")
+                    return
+                }
+
                 // Real-time Session & Status Monitoring via profiles_private/{user.uid}
                 const { onSnapshot } = await import("firebase/firestore");
                 const safetyTimer = setTimeout(() => {

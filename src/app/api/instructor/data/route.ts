@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server"
 import { adminDb } from "@/lib/firebase/admin"
 import { logRouteFailure } from "@/lib/server-auth"
+import { loadContent, withContent } from "@/lib/course-content"
 import { getTeacherAuth, hasDepartment, type TeacherNeed, type TeacherUser } from "@/lib/teacher-auth"
 
 export const dynamic = "force-dynamic"
@@ -60,6 +61,8 @@ export async function GET(request: Request) {
         if (student && (set === "enrollments" || set === "submissions")) ref = ref.where("student_id", "==", student)
         if (set === "submissions" && q.get("pending") === "1") ref = ref.where("needs_grading", "==", true)
         let rows = (await ref.get()).docs.map((d) => plain({ ...d.data(), id: d.id }))
+        // the grading pages show the exam questions
+        if (set === "courses" && hasDepartment(user, ["content", "students", "grading"])) rows = await Promise.all(rows.map(async (x) => withContent(x, plain(await loadContent(x.id)))))
         if (set === "enrollments") rows = rows.map((x) => enrollmentRow(user, x))
         if (set === "withdrawals" && user.departments) rows = rows.map((x) => ({ ...x, payout: x.payout?.method ? { method: x.payout.method } : null }))
         return NextResponse.json({ rows })

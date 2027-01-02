@@ -109,7 +109,11 @@ export default function CourseDetailsPage() {
                     router.push("/courses")
                 }
             } catch (error) {
+                // not published yet: only its teacher and the platform team may open it
                 console.error("Error fetching course:", error)
+                toast.error("الكورس مش متاح دلوقتي")
+                router.push("/courses")
+                return
             } finally {
                 setIsLoading(false)
             }

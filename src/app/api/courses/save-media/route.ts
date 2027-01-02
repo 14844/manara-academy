@@ -4,7 +4,8 @@ import { logRouteFailure } from "@/lib/server-auth";
 import { getTeacherAuth } from "@/lib/teacher-auth";
 import { logTeacher } from "@/lib/teacher-log";
 import { BUNNY_GUID_RE, extractStoragePath, isCourseScopedPath } from "@/lib/media-security";
-import { SUPABASE_BUCKET } from "@/lib/supabase/admin";
+import { SUPABASE_BUCKET, supabaseAdmin } from "@/lib/supabase/admin";
+import { contentRef, loadContent, splitContent, withContent } from "@/lib/course-content";
 
 /**
  * POST /api/courses/save-media
@@ -37,7 +38,7 @@ export async function POST(request: Request) {
         if (!courseSnap.exists) {
             return NextResponse.json({ error: "الكورس غير موجود" }, { status: 404 });
         }
-        const courseData = courseSnap.data() || {};
+        const courseData = withContent(courseSnap.data() || {}, await loadContent(courseId));
         if (user.role !== "admin" && courseData?.instructor_id !== user.uid) {
             return NextResponse.json({ error: "غير مصرح لك بتعديل كورس لمعلم آخر" }, { status: 403 });
         }
@@ -57,6 +58,10 @@ export async function POST(request: Request) {
                 }
             }
         }
+        const knownPaths = new Set(Object.values(existingMedia).flatMap((v: any) => (typeof v === "string" ? [v] : [v?.video_path, v?.url])));
+        const tooBig = await oversizedFile(modules, knownPaths);
+        if (tooBig) return NextResponse.json({ error: tooBig }, { status: 400 });
+
         const examAnswersMap: Record<string, Record<string, any>> = {};
         const videoAnswersMap: Record<string, Record<string, number>> = {};
 
@@ -116,7 +121,10 @@ export async function POST(request: Request) {
             }),
         }));
 
+        const { outline, content } = splitContent(cleanModules);
         const batch = adminDb.batch();
+        // replaces the whole document, so a deleted lesson leaves nothing behind
+        batch.set(contentRef(courseId), content);
 
         // 1. Write private media
         const mediaRef = adminDb.doc(`courses/${courseId}/private/media`);
@@ -137,7 +145,7 @@ export async function POST(request: Request) {
 
         // 3. Prepare public course updates
         const courseUpdates: Record<string, any> = {
-            modules: cleanModules,
+            modules: outline,
             updated_at: new Date().toISOString(),
         };
 
@@ -176,7 +184,7 @@ export async function POST(request: Request) {
             dept: "content",
             action: "course_content_updated",
             title: "تعديل محتوى كورس",
-            description: `"${courseData?.title || courseId}": ${contentChanges(courseData, courseUpdates)}`,
+            description: `"${courseData?.title || courseId}": ${contentChanges(courseData, { ...courseUpdates, modules: cleanModules })}`,
             target_id: courseId,
             target_name: courseData?.title || courseId,
         }, request);
@@ -222,7 +230,7 @@ export async function GET(request: Request) {
             return NextResponse.json({ error: "الكورس غير موجود" }, { status: 404 });
         }
 
-        const courseData = courseSnap.data() || {};
+        const courseData = withContent(courseSnap.data() || {}, await loadContent(courseId));
         if (user.role !== "admin" && courseData?.instructor_id !== user.uid) {
             return NextResponse.json({ error: "غير مصرح لك بإدارة هذا الكورس" }, { status: 403 });
         }
@@ -287,6 +295,25 @@ export async function GET(request: Request) {
         console.error("GET course media error:", error);
         return NextResponse.json({ error: error.message || "حدث خطأ أثناء تحميل بيانات الكورس" }, { status: 500 });
     }
+}
+
+const MB = 1024 * 1024;
+/**
+ * Big files go straight from the browser to storage, so the size checked before the upload is only what the browser said.
+ * Here the real size is read from storage before a new file may be attached to a lesson.
+ */
+async function oversizedFile(modules: any[], known: Set<string>): Promise<string | null> {
+    const fresh = new Map<string, string>();
+    for (const m of modules) for (const l of m?.lessons || []) for (const v of [l?.video_path, l?.url]) {
+        const path = typeof v === "string" && v && !known.has(v) ? extractStoragePath(v, SUPABASE_BUCKET) : null;
+        if (path && /^(videos|files)\//.test(path)) fresh.set(path, String(l.title || "الدرس"));
+    }
+    const sizes = await Promise.all([...fresh].slice(0, 100).map(async ([path, title]) => {
+        const { data } = await supabaseAdmin.storage.from(SUPABASE_BUCKET).info(path).catch(() => ({ data: null }));
+        const limit = path.startsWith("videos/") ? 1024 * MB : 100 * MB;
+        return Number((data as any)?.size) > limit ? `ملف "${title}" أكبر من ${limit / MB} ميجا` : null;
+    }));
+    return sizes.find(Boolean) || null;
 }
 
 /** What changed in the course, in words, for the teacher's log. */

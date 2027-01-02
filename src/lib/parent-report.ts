@@ -53,7 +53,7 @@ export function buildParentReport(enrollments: any[], courseById: Map<string, an
             paused: e.status === "on_hold",
             ...courseProgress(course, e.completed_lessons),
             // by submission, not by the "finished" button, which a student can press without solving
-            todo: lessons.filter((l) => isTask(l) && l.questions?.length > 0 && !submitted.has(String(l.id))).map((l) => l.title || taskName(l.type)),
+            todo: lessons.filter((l) => isTask(l) && (l.questions_count ?? l.questions?.length ?? 0) > 0 && !submitted.has(String(l.id))).map((l) => l.title || taskName(l.type)),
         })
 
         for (const [id, at] of Object.entries(e.completed_at || {})) {

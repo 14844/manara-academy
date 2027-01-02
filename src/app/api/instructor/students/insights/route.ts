@@ -4,6 +4,7 @@ import { logRouteFailure } from "@/lib/server-auth"
 import { getTeacherAuth } from "@/lib/teacher-auth"
 import { checkRateLimitAsync } from "@/lib/rate-limiter"
 import { buildInsights } from "@/lib/student-insights"
+import { loadContent, withContent } from "@/lib/course-content"
 
 export const dynamic = "force-dynamic"
 const ID = /^[\w-]{1,128}$/
@@ -26,14 +27,15 @@ export async function GET(request: Request) {
         if (!enrollments.length) return NextResponse.json({ error: "الطالب غير مسجل في أي من كورساتك" }, { status: 403 })
 
         const ids = [...new Set(enrollments.map((e) => String(e.course_id)))]
-        const [courseSnaps, keySnaps, submissions, watch, questions] = await Promise.all([
+        const [courseSnaps, keySnaps, submissions, watch, questions, contents] = await Promise.all([
             Promise.all(ids.map((id) => adminDb.doc(`courses/${id}`).get())),
             Promise.all(ids.map((id) => adminDb.doc(`courses/${id}/private/exam_answers`).get())),
             mine("submissions").then(rows),
             mine("video_watch").then(rows),
             adminDb.collection("video_question_progress").where("student_id", "==", studentId).get().then(rows),
+            Promise.all(ids.map(loadContent)).then((list) => Object.fromEntries(list.map((c, i) => [ids[i], c]))),
         ])
-        const courses = courseSnaps.filter((c) => c.exists && c.data()?.instructor_id === user.uid).map((c) => ({ ...c.data(), id: c.id }))
+        const courses = courseSnaps.filter((c) => c.exists && c.data()?.instructor_id === user.uid).map((c) => ({ ...withContent(c.data()!, contents[c.id]), id: c.id }))
         const keys = Object.fromEntries(keySnaps.map((k, i) => [ids[i], (k.data() || {}) as any]))
         return NextResponse.json(buildInsights({ courses, keys, enrollments, submissions, watch, videoQuestions: questions, now: Date.now() }))
     } catch (error) {

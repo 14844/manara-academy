@@ -1,12 +1,13 @@
 import { after, NextResponse } from "next/server";
-import { adminAuth } from "@/lib/firebase/admin";
+import { adminAuth, adminDb } from "@/lib/firebase/admin";
+import { ADMIN_CLAIM, checkAdminCode, sendAdminCode } from "@/lib/admin-code";
 import { checkRateLimitAsync, getClientIp } from "@/lib/rate-limiter";
 import { logServerActivity } from "@/lib/server-activity-logger";
 import { clearLockAfterReset, lockRemaining, lockScope, lockText, recordFailure, recordSuccess } from "@/lib/login-lockout";
 import { settleFirebaseChange } from "@/lib/password-limit";
 
 /**
- * POST /api/auth/login { email, password }
+ * POST /api/auth/login { email, password, code? }
  * Password check happens here (not in the browser) so the escalating lockout can't be skipped from the UI.
  * On success returns a one-time custom token; the client exchanges it with signInWithCustomToken.
  */
@@ -66,8 +67,28 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: "حصل خطأ أثناء تسجيل الدخول" }, { status: 500 });
     }
 
+    // The admin account needs a second step from a browser it doesn't know
+    const uid = String(data.localId);
+    const isAdmin = (await adminDb.collection("profiles").doc(uid).get()).data()?.role === "admin";
+    const knownBrowser = scope.includes("_");
+    if (isAdmin && !knownBrowser) {
+        const code = String(body?.code || "").replace(/\D/g, "");
+        if (!code) {
+            // to the address we saved, not the one in Firebase: whoever has the password could have changed that one
+            const inbox = (await adminDb.collection("profiles_private").doc(uid).get()).data()?.email || email;
+            const sent = await sendAdminCode(uid, inbox);
+            if (sent === "too_many") return NextResponse.json({ error: "طلبت أكواد كتير. استنى ساعة، أو ادخل من المتصفح اللي متعود تدخل منه." }, { status: 429 });
+            if (sent === "failed") return NextResponse.json({ error: "معرفناش نبعت كود الدخول على الإيميل. ادخل من المتصفح اللي متعود تدخل منه." }, { status: 503 });
+            return NextResponse.json({ needCode: true });
+        }
+        if (!(await checkAdminCode(uid, code))) {
+            await logServerActivity({ action: "admin_code_wrong", category: "security", title: "كود دخول الأدمن غلط", description: `كلمة المرور صح والكود غلط لحساب الأدمن (${email}) من متصفح جديد`, status: "failed", user_id: uid, user_name: email, user_email: email, user_role: "admin" }, request);
+            return NextResponse.json({ error: "الكود غلط أو انتهى" }, { status: 401 });
+        }
+    }
+
     await recordSuccess(scope);
-    after(() => settleFirebaseChange(String(data.localId), request).catch((e) => console.error("settle password change failed:", e)));
-    const token = await adminAuth.createCustomToken(String(data.localId));
+    after(() => settleFirebaseChange(uid, request).catch((e) => console.error("settle password change failed:", e)));
+    const token = await adminAuth.createCustomToken(uid, isAdmin ? { [ADMIN_CLAIM]: true } : undefined);
     return NextResponse.json({ token });
 }

@@ -22,7 +22,7 @@ type Props = {
     title: string
     description?: string
     duration: string
-    questions: Q[]
+    questionCount: number
     type: "exam" | "assignment"
     onFinished: (info: FinishInfo) => void
 }
@@ -37,7 +37,9 @@ const MAX_INPUT_JUMP = 25 // one input event can't add more than this when a hum
 const sidKey = (lessonId: string) => `exam_sid_${lessonId}`
 const answered = (v: unknown) => (typeof v === "string" ? richFilled(v) : v !== undefined && v !== null)
 
-export function ExamRunner({ courseId, lessonId, title, description, duration, questions, type, onFinished }: Props) {
+export function ExamRunner({ courseId, lessonId, title, description, duration, questionCount, type, onFinished }: Props) {
+    // handed out by the server when the exam starts, never before
+    const [questions, setQuestions] = useState<Q[]>([])
     const [phase, setPhase] = useState<"loading" | "intro" | "resume" | "busy" | "running" | "takenOver" | "done">("loading")
     const [rulesOpen, setRulesOpen] = useState(false)
     const [agree, setAgree] = useState(false)
@@ -199,7 +201,9 @@ export function ExamRunner({ courseId, lessonId, title, description, duration, q
             setAnswers(r.data.answers || {})
             setImages(r.data.images || {})
             const v = new Set<string>(r.data.visited || [])
-            if (questions[0]) v.add(questions[0].id)
+            const qs: Q[] = r.data.questions || []
+            setQuestions(qs)
+            if (qs[0]) v.add(qs[0].id)
             setVisited(v)
             setTabSwitches(r.data.tabSwitches || 0)
             setCurrent(0)
@@ -379,7 +383,7 @@ export function ExamRunner({ courseId, lessonId, title, description, duration, q
                             <CheckCircle2 className="h-6 w-6 text-primary" />
                             <div>
                                 <p className="text-[11px] font-bold text-muted-foreground">عدد الأسئلة</p>
-                                <p className="font-bold">{questions.length} سؤال</p>
+                                <p className="font-bold">{questionCount} سؤال</p>
                             </div>
                         </div>
                     </div>
@@ -407,7 +411,7 @@ export function ExamRunner({ courseId, lessonId, title, description, duration, q
                             </div>
                             <div className="rounded-xl bg-primary/10 p-3 text-center">
                                 <div className="text-[11px] font-bold text-muted-foreground">الأسئلة</div>
-                                <div className="font-black text-primary">{questions.length} سؤال</div>
+                                <div className="font-black text-primary">{questionCount} سؤال</div>
                             </div>
                         </div>
                         <div className="space-y-2">

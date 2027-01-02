@@ -13,6 +13,7 @@ import {
     loadLesson,
     type Attempt,
 } from "@/lib/exam-attempts";
+import { questionsForStudent } from "@/lib/course-content";
 
 const ID = /^[\w-]{1,80}$/;
 const MAX_ANSWER_LEN = 8000;
@@ -73,8 +74,6 @@ export async function POST(request: Request) {
             return NextResponse.json({ inProgress: true, endsAt: a.ends_at, serverNow: now });
         }
 
-        // After submitting: the answer key for this exam only, so the review can show the right answers.
-        // Never while an attempt is running.
         // The student's latest submitted attempt (so the result never depends on the page finding it itself)
         if (action === "result") {
             if (a?.status === "in_progress") return NextResponse.json({ submission: null });
@@ -83,13 +82,16 @@ export async function POST(request: Request) {
             return NextResponse.json({ submission: latest });
         }
 
+        // After submitting: the questions and the answer key of this exam only, for the review page.
+        // Never while an attempt is running, nor while a granted retake is waiting to be used.
         if (action === "review") {
             if (a?.status === "in_progress") return NextResponse.json({ error: "الامتحان لسه شغال" }, { status: 409 });
             const subs = await adminDb.collection("submissions").where("student_id", "==", uid).where("course_id", "==", courseId).where("lesson_id", "==", String(lessonId)).limit(1).get();
             if (subs.empty) return NextResponse.json({ error: "لسه مسلمتش الامتحان" }, { status: 403 });
-            const priv = await adminDb.doc(`courses/${courseId}/private/exam_answers`).get();
+            if ((await attemptsInfo(uid, String(courseId), String(lessonId))).canStart) return NextResponse.json({ retake: true });
+            const [priv, found] = await Promise.all([adminDb.doc(`courses/${courseId}/private/exam_answers`).get(), loadLesson(String(courseId), String(lessonId))]);
             const key = ((priv.exists ? priv.data() : {}) || {})[String(lessonId)] || {};
-            return NextResponse.json({ correct: key });
+            return NextResponse.json({ correct: key, questions: questionsForStudent(found?.lesson) });
         }
 
         if (action === "start") {
@@ -101,7 +103,7 @@ export async function POST(request: Request) {
                 }
                 const sid = mine ? a.session_id : randomUUID();
                 await ref.update({ session_id: sid, last_contact: now, ...(mine ? {} : { takeovers: (a.takeovers || 0) + 1 }) });
-                return NextResponse.json({ sessionId: sid, resumed: true, ...clientState(a, now) });
+                return NextResponse.json({ sessionId: sid, resumed: true, questions: questionsForStudent((await loadLesson(String(courseId), String(lessonId)))?.lesson), ...clientState(a, now) });
             }
             const found = await loadLesson(String(courseId), String(lessonId));
             if (!found || (found.lesson.type !== "exam" && found.lesson.type !== "assignment")) {
@@ -145,7 +147,7 @@ export async function POST(request: Request) {
                     return NextResponse.json({ busy: true, error: "الامتحان مفتوح دلوقتي على جهاز تاني" }, { status: 409 });
                 }
             }
-            return NextResponse.json({ sessionId: sid, resumed: false, ...clientState(fresh, now) });
+            return NextResponse.json({ sessionId: sid, resumed: false, questions: questionsForStudent(found.lesson), ...clientState(fresh, now) });
         }
 
         // everything below needs a live attempt owned by this device

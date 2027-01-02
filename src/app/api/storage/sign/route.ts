@@ -4,6 +4,7 @@ import { getServerAuth } from "@/lib/server-auth"
 import { canReviewCourseContent } from "@/lib/media-security"
 import { hasDepartment, resolveTeacher } from "@/lib/teacher-auth"
 import { adminDb } from "@/lib/firebase/admin"
+import { loadContent } from "@/lib/course-content"
 import { checkRateLimitAsync } from "@/lib/rate-limiter"
 import { PDFDocument, StandardFonts, rgb, degrees } from "pdf-lib"
 import { logServerActivity } from "@/lib/server-activity-logger"
@@ -295,7 +296,7 @@ export async function GET(request: NextRequest) {
                     }
                     const qCourseSnap = await adminDb.collection("courses").doc(reqCourseId).get()
                     const qCourse = qCourseSnap.exists ? qCourseSnap.data() || {} : null
-                    if (!qCourse || qCourse.instructor_id !== uploaderUid || !JSON.stringify(qCourse.modules || []).includes(cleanPath)) {
+                    if (!qCourse || qCourse.instructor_id !== uploaderUid || !JSON.stringify([qCourse.modules || [], await loadContent(reqCourseId)]).includes(cleanPath)) {
                         return new NextResponse("Forbidden: الملف لا ينتمي إلى الكورس المحدد", { status: 403 })
                     }
                     const isQCourseInstructor = qCourse.instructor_id === questionsUid

@@ -1,6 +1,7 @@
 import { adminDb } from "@/lib/firebase/admin";
 import { logServerActivity } from "@/lib/server-activity-logger";
 import { plainText } from "@/lib/rich-text";
+import { contentRef, withContent } from "@/lib/course-content";
 
 /** Server-side exam attempts: the clock, the answers and the device lock all live here, never on the client. */
 
@@ -55,9 +56,9 @@ export type Attempt = {
 export const attemptRef = (uid: string, lessonId: string) => adminDb.collection("exam_attempts").doc(`${uid}_${lessonId}`);
 
 export async function loadLesson(courseId: string, lessonId: string) {
-    const courseSnap = await adminDb.collection("courses").doc(courseId).get();
+    const [courseSnap, contentSnap] = await adminDb.getAll(adminDb.collection("courses").doc(courseId), contentRef(courseId));
     if (!courseSnap.exists) return null;
-    const course = courseSnap.data()!;
+    const course = withContent(courseSnap.data()!, contentSnap.data() || {});
     for (const mod of course.modules || []) for (const l of mod.lessons || []) if (String(l.id) === String(lessonId)) return { course, lesson: l };
     return null;
 }

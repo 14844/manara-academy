@@ -107,9 +107,10 @@ export default function LearnPage() {
 
                 // 1. Fetch course first so we know if the user is the instructor owner
                 const courseRef = doc(db, "courses", id as string)
-                const courseSnap = await getDoc(courseRef)
+                // a course that isn't published yet answers "not allowed" to outsiders
+                const courseSnap = await getDoc(courseRef).catch(() => null)
 
-                if (!courseSnap.exists()) {
+                if (!courseSnap?.exists()) {
                     router.push("/courses")
                     return
                 }
@@ -143,6 +144,13 @@ export default function LearnPage() {
                     // Preview mode (admin or instructor owner)
                     setCompletedLessons([])
                 }
+
+                // What is inside the lessons comes from the server, which checks again that this person is in the course
+                const inside = await fetch(`/api/courses/lessons?courseId=${id}`, { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).catch(() => null)
+                if (inside?.modules) {
+                    courseData.modules = inside.modules
+                    setCourse({ ...courseData })
+                } else toast.error("محتوى الدروس ما حمّلش كله، حدّث الصفحة")
 
                 // Set initial lesson (first module, first lesson)
                 if (courseData.modules?.[0]?.lessons?.[0]) {
@@ -442,7 +450,7 @@ export default function LearnPage() {
                                     lessonId={currentLesson?.id}
                                     userEmail={profile?.email || user?.email}
                                     studentId={profile?.student_id || profile?.studentId || user?.uid}
-                                    questions={Array.isArray(currentLesson?.video_questions) ? currentLesson.video_questions : []}
+                                    questionCount={currentLesson?.video_questions_count || 0}
                                 />
                                 {currentLesson?.description && (
                                     <div className="bg-background border rounded-2xl p-6 shadow-sm space-y-3 font-arabic animate-in fade-in-50 duration-300">
@@ -489,7 +497,7 @@ export default function LearnPage() {
                                     </div>
                                 </div>
 
-                                {currentLesson.questions && currentLesson.questions.length > 0 ? (
+                                {currentLesson.questions_count > 0 ? (
                                     <div className="pt-4">
                                         <InternalExam
                                             courseId={id as string}
@@ -498,7 +506,7 @@ export default function LearnPage() {
                                                 title: "واجب: " + currentLesson.title,
                                                 description: currentLesson.instructions || "",
                                                 duration: "60", // Default 60 mins for assignments
-                                                questions: currentLesson.questions
+                                                questionCount: currentLesson.questions_count
                                             }}
                                             type="assignment"
                                             initialSubmission={latestSubmission(currentLesson.id)}
@@ -535,7 +543,7 @@ export default function LearnPage() {
                                     title: currentLesson.title,
                                     description: currentLesson.description || "اختبار تقييمي للمستوى",
                                     duration: currentLesson.duration || "60",
-                                    questions: currentLesson.questions || []
+                                    questionCount: currentLesson.questions_count || 0
                                 }}
                                 type="exam"
                                 initialSubmission={latestSubmission(currentLesson.id)}

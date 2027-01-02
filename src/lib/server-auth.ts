@@ -3,6 +3,7 @@ import { randomBytes } from "crypto";
 import { cookies } from "next/headers";
 import { hasPermission, isBackofficeRole, isStaffRole, type Permission, type UserRole } from "@/lib/permissions";
 import type { ActivityLogInput } from "@/lib/activity-logger";
+import { ADMIN_CLAIM } from "@/lib/admin-code";
 import { actorFields, ipFromHeaders, logServerActivity } from "@/lib/server-activity-logger";
 
 // ---------------------------------------------------------------------------
@@ -39,6 +40,7 @@ const SESSION_REJECT_REASONS: Record<string, string> = {
     account_blocked: "الحساب محظور / موقوف / مرفوض",
     session_mismatch: "الجلسة لا تطابق الجلسة النشطة (تم تسجيل الدخول من جهاز آخر)",
     missing_session_id: "معرّف الجلسة مفقود",
+    admin_step: "جلسة أدمن من غير خطوة التأكيد",
 };
 
 function logSessionRejected(request: Request | undefined, reason: keyof typeof SESSION_REJECT_REASONS, uid?: string, profile?: any) {
@@ -173,6 +175,11 @@ export async function getServerAuth(request?: Request): Promise<ServerUser | nul
         const logProfile = { full_name: profileData.full_name, email: decoded.email || privateData.email || "", role: profileData.role };
         if (accountStatus === "blocked" || accountStatus === "suspended" || accountStatus === "rejected") {
             logSessionRejected(request, "account_blocked", decoded.uid, logProfile);
+            return null;
+        }
+
+        if (profileData.role === "admin" && decoded[ADMIN_CLAIM] !== true) {
+            logSessionRejected(request, "admin_step", decoded.uid, logProfile);
             return null;
         }
 

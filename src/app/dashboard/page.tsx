@@ -71,8 +71,8 @@ export default function StudentDashboard() {
                         setIsRecommending(true)
                         const coursesRef = collection(db, "courses")
                         // Fetch courses for their grade OR general courses
-                        const q1 = query(coursesRef, where("grade_level", "==", userData.grade_level))
-                        const q2 = query(coursesRef, where("grade_level", "==", "other"))
+                        const q1 = query(coursesRef, where("status", "==", "approved"), where("grade_level", "==", userData.grade_level))
+                        const q2 = query(coursesRef, where("status", "==", "approved"), where("grade_level", "==", "other"))
                         
                         const [snap1, snap2] = await Promise.all([getDocs(q1), getDocs(q2)])
                         

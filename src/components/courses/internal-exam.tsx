@@ -33,7 +33,7 @@ interface InternalExamProps {
         title: string
         description: string
         duration: string // in minutes
-        questions: Question[]
+        questionCount: number
     }
     onComplete: (score: number) => void
     type?: 'exam' | 'assignment'
@@ -82,6 +82,8 @@ export function InternalExam({ courseId, lessonId, examData, onComplete, type = 
     const [retake, setRetake] = useState<{ attempt: number; by: string; reason: string } | null>(null)
     // correct answers are kept off the client during the exam; the server sends them only after submission
     const [key, setKey] = useState<Record<string, number> | null>(null)
+    const [questions, setQuestions] = useState<Question[] | null>(null)
+    const [needs, setNeeds] = useState(false)
     useEffect(() => {
         if (!isFinished) return
         let alive = true
@@ -94,7 +96,11 @@ export function InternalExam({ courseId, lessonId, examData, onComplete, type = 
             })
             .catch(() => {})
         call("review")
-            .then((d) => alive && d?.correct && setKey(d.correct))
+            .then((d) => {
+                if (!alive || !d?.correct) return
+                setKey(d.correct)
+                setQuestions(d.questions || [])
+            })
             .catch(() => {})
         return () => {
             alive = false
@@ -102,11 +108,10 @@ export function InternalExam({ courseId, lessonId, examData, onComplete, type = 
     }, [isFinished, courseId, lessonId, initialSubmission])
     const correctOf = (q: Question): number | undefined => (key && key[q.id] !== undefined ? Number(key[q.id]) : q.correctAnswer)
 
-    const hasEssayQuestions = examData.questions.some(q => q.type === 'essay')
-
     const handleFinished = useCallback((info: FinishInfo) => {
         setAnswers(info.answers)
         setScore(info.score)
+        setNeeds(info.needs_grading)
         setIsFinished(true)
         setShowReview(true)
         setRetake(null)
@@ -115,7 +120,7 @@ export function InternalExam({ courseId, lessonId, examData, onComplete, type = 
         else toast.success(`تم تسليم الاختبار! درجتك: ${info.score}%`)
         onComplete(info.score)
     }, [onComplete])
-    if (!examData.questions || examData.questions.length === 0) {
+    if (!examData.questionCount && !isFinished) {
         return (
             <div className="flex flex-col items-center justify-center p-12 text-center bg-muted/20 rounded-xl border-2 border-dashed">
                 <AlertCircle className="h-10 w-10 text-muted-foreground mb-4" />
@@ -126,10 +131,10 @@ export function InternalExam({ courseId, lessonId, examData, onComplete, type = 
     }
 
     if (isFinished) {
-        const needsGrading = initialSubmission?.needs_grading ?? hasEssayQuestions;
+        const needsGrading = initialSubmission?.needs_grading ?? needs;
 
         // Calculate Stats
-        const stats = examData.questions.reduce((acc, q) => {
+        const stats = (questions || []).reduce((acc, q) => {
             const answer = answers[q.id];
             const isEssay = q.type === 'essay';
             const isCorrect = isEssay && !needsGrading ? ((initialSubmission?.grading_details?.[q.id] || 0) > 0) : (answer === correctOf(q));
@@ -189,6 +194,11 @@ export function InternalExam({ courseId, lessonId, examData, onComplete, type = 
                                     <p className="text-sm text-blue-600 font-bold">نسبة نجاحك الحالية: {score}%</p>
                                     <p className="text-[10px] text-blue-500">هذه هي نتيجتك من الأسئلة الاختيارية فقط. تم رصد نقاطك الحالية من إجمالي نقاط الاختبار، وستتغير النتيجة فور قيام المدرس بتصحيح إجاباتك المقالية.</p>
                                 </div>
+                            </div>
+                        ) : retake ? null : !questions ? (
+                            <div className="space-y-3 py-4 text-center">
+                                <p className="text-3xl font-black text-primary">{score}%</p>
+                                <Loader2 className="mx-auto h-6 w-6 animate-spin text-primary" />
                             </div>
                         ) : (
                             <>
@@ -253,7 +263,7 @@ export function InternalExam({ courseId, lessonId, examData, onComplete, type = 
                         )}
                     </CardContent>
                     <CardFooter className="flex flex-col gap-3 border-t pt-6 bg-muted/10">
-                        {(!needsGrading) && (
+                        {!needsGrading && !retake && (
                             <Button className="w-full gap-2" variant="outline" onClick={() => setShowReview(!showReview)}>
                                 <HelpCircle className="h-4 w-4" />
                                 {showReview ? "إخفاء المراجعة" : "راجع إجاباتك والتعليقات"}
@@ -271,13 +281,13 @@ export function InternalExam({ courseId, lessonId, examData, onComplete, type = 
                     </CardFooter>
                 </Card>
 
-                {(showReview && !needsGrading) && (
+                {(showReview && !needsGrading && !retake && questions) && (
                     <div className="mt-8 space-y-6 animate-in slide-in-from-bottom-4 duration-500 pb-12">
                         <h3 className="text-xl font-bold flex items-center gap-2 px-2">
                             <span className="h-8 w-1 bg-primary rounded-full" />
                             تفاصيل الإجابات والمراجعة
                         </h3>
-                        {examData.questions.map((q, qIdx) => {
+                        {questions.map((q, qIdx) => {
                             const studentAnswer = answers[q.id]
                             const isEssay = q.type === 'essay'
                             const isCorrect = isEssay && !needsGrading ? ((initialSubmission?.grading_details?.[q.id] || 0) > 0) : (studentAnswer === correctOf(q))
@@ -404,7 +414,7 @@ export function InternalExam({ courseId, lessonId, examData, onComplete, type = 
             title={examData.title}
             description={examData.description}
             duration={examData.duration}
-            questions={examData.questions as any}
+            questionCount={examData.questionCount}
             type={type}
             onFinished={handleFinished}
         />

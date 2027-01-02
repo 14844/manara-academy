@@ -6,6 +6,7 @@ import { logServerActivity } from "@/lib/server-activity-logger";
 import { PLANS, computeSaleSplit, formatRate, getEffectivePlan, type CouponSource, type PlanId } from "@/lib/plans";
 import { couponSourceOf, saleFields } from "@/lib/sales";
 import { checkRateLimitAsync } from "@/lib/rate-limiter";
+import { isStaffRole } from "@/lib/permissions";
 
 export async function POST(request: Request) {
     let logCourseId = "";
@@ -21,6 +22,11 @@ export async function POST(request: Request) {
 
         if (user.role === "teacher_assistant") {
             return NextResponse.json({ error: "حساب عضو التيم مش بيشترك في كورسات" }, { status: 403 });
+        }
+
+        // a teacher never gets inside another teacher's course, a free one included; the platform team neither
+        if (user.role === "instructor" || isStaffRole(user.role)) {
+            return NextResponse.json({ error: "الاشتراك في الكورسات للطلاب بس" }, { status: 403 });
         }
 
         // Per-user rate limit (also throttles coupon-code guessing)
@@ -57,11 +63,6 @@ export async function POST(request: Request) {
         // Prevent instructor from enrolling in their own course
         if (course.instructor_id === user.uid) {
             return NextResponse.json({ error: "لا يمكنك الاشتراك في كورسك الخاص" }, { status: 400 });
-        }
-
-        // Prevent instructors from purchasing courses (wallet is for withdrawals only)
-        if (user.role === "instructor" && coursePrice > 0) {
-            return NextResponse.json({ error: "محفظة المدرس مخصصة للسحب فقط ولا يمكن استخدامها لشراء الكورسات" }, { status: 403 });
         }
 
         // Resolve coupon ref ahead of time (but validate inside transaction)

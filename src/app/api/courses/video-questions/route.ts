@@ -2,12 +2,14 @@ import { NextResponse } from "next/server";
 import { adminDb } from "@/lib/firebase/admin";
 import { getActiveServerAuth, type ServerUser } from "@/lib/server-auth";
 import { hasDepartment, resolveTeacher } from "@/lib/teacher-auth";
+import { hasPermission } from "@/lib/permissions";
 import { checkRateLimitAsync } from "@/lib/rate-limiter";
+import { loadLesson } from "@/lib/exam-attempts";
 
 /**
  * In-video questions. Correct options live in courses/{id}/private/video_answers (never sent to the client).
  * Progress: video_question_progress/{uid}_{lessonId} { solved: {qid: ms}, wrong: {qid: count} }
- *  GET  ?courseId&lessonId            -> { solved: string[] }
+ *  GET  ?courseId&lessonId            -> { questions, solved: string[] } (only for people in the course)
  *  POST { courseId, lessonId, questionId, answer } -> { correct, solved }
  */
 const ID = /^[\w-]{1,80}$/;
@@ -16,7 +18,7 @@ async function canWatch(user: ServerUser, courseId: string) {
     const { uid, role } = user;
     const course = await adminDb.doc(`courses/${courseId}`).get();
     if (!course.exists) return null;
-    if (role === "admin" || course.data()?.instructor_id === uid) return course;
+    if (hasPermission(role, "courses.review") || course.data()?.instructor_id === uid) return course;
     if (role === "teacher_assistant") {
         const team = await resolveTeacher(user);
         return team && hasDepartment(team, "content") && course.data()?.instructor_id === team.uid ? course : null;
@@ -25,14 +27,8 @@ async function canWatch(user: ServerUser, courseId: string) {
     return enr.exists && enr.data()?.status === "active" ? course : null;
 }
 
-function findQuestion(course: FirebaseFirestore.DocumentSnapshot, lessonId: string, qid: string) {
-    for (const m of course.data()?.modules || []) {
-        for (const l of m.lessons || []) {
-            if (String(l.id) === lessonId) return (l.video_questions || []).find((q: any) => q.id === qid) || null;
-        }
-    }
-    return null;
-}
+const videoQuestions = async (courseId: string, lessonId: string): Promise<any[]> =>
+    ((await loadLesson(courseId, lessonId))?.lesson.video_questions || []).map(({ correct, ...q }: any) => q);
 
 export async function GET(request: Request) {
     const user = await getActiveServerAuth(request);
@@ -42,8 +38,8 @@ export async function GET(request: Request) {
     const lessonId = searchParams.get("lessonId") || "";
     if (!ID.test(courseId) || !ID.test(lessonId)) return NextResponse.json({ error: "طلب غير صالح" }, { status: 400 });
     if (!(await canWatch(user, courseId))) return NextResponse.json({ error: "غير مصرح" }, { status: 403 });
-    const p = await adminDb.doc(`video_question_progress/${user.uid}_${lessonId}`).get();
-    return NextResponse.json({ solved: Object.keys(p.data()?.solved || {}) });
+    const [p, questions] = await Promise.all([adminDb.doc(`video_question_progress/${user.uid}_${lessonId}`).get(), videoQuestions(courseId, lessonId)]);
+    return NextResponse.json({ questions, solved: Object.keys(p.data()?.solved || {}) });
 }
 
 export async function POST(request: Request) {
@@ -63,7 +59,7 @@ export async function POST(request: Request) {
     }
     const course = await canWatch(user, courseId);
     if (!course) return NextResponse.json({ error: "غير مصرح" }, { status: 403 });
-    if (!findQuestion(course, lessonId, qid)) return NextResponse.json({ error: "السؤال غير موجود" }, { status: 404 });
+    if (!(await videoQuestions(courseId, lessonId)).some((q) => q.id === qid)) return NextResponse.json({ error: "السؤال غير موجود" }, { status: 404 });
 
     const va = (await adminDb.doc(`courses/${courseId}/private/video_answers`).get()).data() || {};
     const correctIdx = va?.[lessonId]?.[qid];

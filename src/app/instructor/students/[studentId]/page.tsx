@@ -620,7 +620,7 @@ export default function StudentProfilePage() {
                 <DialogContent dir="rtl" className="font-arabic">
                     <DialogHeader>
                         <DialogTitle>إعادة امتحان: {retakeFor ? lessonTitle(retakeFor) || "الامتحان" : ""}</DialogTitle>
-                        <DialogDescription>نتيجته الحالية ({retakeFor?.score ?? 0}%) هتفضل محفوظة في ملفه، والمحاولة الجديدة هتتسجل جنبها إنها بإذنك.</DialogDescription>
+                        <DialogDescription>نتيجته الحالية ({retakeFor?.score ?? 0}%) هتفضل محفوظة في ملفه، والمحاولة الجديدة هتتسجل جنبها إنها بإذنك. الطالب شاف الإجابات الصح بعد التسليم، فالأفضل تغيّر الأسئلة الأول.</DialogDescription>
                     </DialogHeader>
                     <div className="space-y-2">
                         <Label>السبب</Label>

@@ -74,7 +74,7 @@ interface SecureVideoPlayerProps {
     userEmail?: string
     studentId?: string
     /** Questions that pop up mid-video (public part only — answers are checked on the server). */
-    questions?: VideoQuestion[]
+    questionCount?: number
 }
 
 export type VideoQuestion = { id: string; time: number; question: string; options: string[] }
@@ -94,7 +94,7 @@ export function SecureVideoPlayer({
     lessonId,
     userEmail,
     studentId,
-    questions = [],
+    questionCount = 0,
 }: SecureVideoPlayerProps) {
     // ── Refs ─────────────────────────────────────────────────────────────────
     const containerRef = useRef<HTMLDivElement>(null)
@@ -134,6 +134,8 @@ export function SecureVideoPlayer({
     const [diagInfo, setDiagInfo] = useState<string>("")
 
     // ── In-video questions ───────────────────────────────────────────────────
+    const [questions, setQuestions] = useState<VideoQuestion[]>([])
+    const questionsAskedAt = useRef(0)
     const [solved, setSolved] = useState<Set<string> | null>(null)
     const [activeQ, setActiveQ] = useState<VideoQuestion | null>(null)
     const activeQRef = useRef<VideoQuestion | null>(null)
@@ -508,21 +510,34 @@ export function SecureVideoPlayer({
     // ══════════════════════════════════════════════════════════════════════════
     // 8. أزرار التحكم
     // ══════════════════════════════════════════════════════════════════════════
-    // Load which questions this student already solved (server-side progress)
+    // Load the questions and which of them this student already solved
     useEffect(() => {
         setActiveQ(null)
         activeQRef.current = null
-        if (!questions.length) {
+        setQuestions([])
+        if (!questionCount) {
             setSolved(new Set())
             return
         }
         setSolved(null)
-        fetch(`/api/courses/video-questions?courseId=${encodeURIComponent(courseId)}&lessonId=${encodeURIComponent(lessonId)}`, { cache: "no-store" })
-            .then((r) => (r.ok ? r.json() : { solved: [] }))
-            .then((d) => setSolved(new Set(d.solved || [])))
-            .catch(() => setSolved(new Set()))
+        let alive = true
+        questionsAskedAt.current = Date.now()
+        const load = () => {
+            fetch(`/api/courses/video-questions?courseId=${encodeURIComponent(courseId)}&lessonId=${encodeURIComponent(lessonId)}`, { cache: "no-store" })
+                .then((r) => (r.ok ? r.json() : Promise.reject()))
+                .then((d) => {
+                    if (!alive) return
+                    setQuestions(d.questions || [])
+                    setSolved(new Set(d.solved || []))
+                })
+                .catch(() => alive && setTimeout(load, 3000))
+        }
+        load()
+        return () => {
+            alive = false
+        }
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [courseId, lessonId, questions.length])
+    }, [courseId, lessonId, questionCount])
 
     const seekRaw = (t: number) => {
         if (ytPlayerRef.current && typeof ytPlayerRef.current.seekTo === "function") ytPlayerRef.current.seekTo(t, true)
@@ -532,11 +547,12 @@ export function SecureVideoPlayer({
 
     // Gate: the first unsolved question whose time has been reached (or skipped past) stops the video.
     useEffect(() => {
-        if (!sortedQs.length || activeQRef.current) return
+        if (!questionCount || activeQRef.current) return
         if (videoType !== "youtube" && videoType !== "direct") return
-        // still loading progress → just don't let playback run past the first question
+        // a few seconds of grace while the questions load (the video goes back to the first open one),
+        // then it waits for them, so blocking the request doesn't skip the questions
         if (!solved) {
-            if (currentTime + 0.3 >= sortedQs[0].time) pauseAny()
+            if (Date.now() - questionsAskedAt.current > 10_000) pauseAny()
             return
         }
         const pending = sortedQs.find((q) => !solved?.has(q.id))
