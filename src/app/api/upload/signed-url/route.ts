@@ -3,6 +3,7 @@ import { supabaseAdmin, SUPABASE_BUCKET } from "@/lib/supabase/admin"
 import { getActiveServerAuth, logActor, logRouteFailure } from "@/lib/server-auth"
 import { logServerActivity } from "@/lib/server-activity-logger"
 import { isStaffRole } from "@/lib/permissions"
+import { checkRateLimitAsync } from "@/lib/rate-limiter"
 import { hasDepartment, resolveTeacher } from "@/lib/teacher-auth"
 import { logTeacher } from "@/lib/teacher-log"
 import { checkCourseOwnership, normalizeImageMime, withImageExtension } from "@/lib/media-security"
@@ -52,7 +53,11 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ error: "الحساب موقوف، لا يمكنك رفع ملفات" }, { status: 403 })
     }
 
-    const body = await request.json()
+    if (!(await checkRateLimitAsync(`upload_${signedIn.uid}`, 60, 60 * 60)).success) {
+        return NextResponse.json({ error: "رفعت ملفات كتير، استنى شوية وكمّل" }, { status: 429 })
+    }
+
+    const body = await request.json().catch(() => ({}))
     const { fileName, folder, courseId, contentType, fileSize } = body
 
     if (!fileName || !folder || !contentType) {
@@ -64,6 +69,11 @@ export async function POST(request: NextRequest) {
     const validFolders = ["avatars", "payment_proofs", "thumbnails", "questions", "files", "videos"]
     if (!validFolders.includes(rawFolder)) {
         return NextResponse.json({ error: "مجلد الرفع غير صالح" }, { status: 400 })
+    }
+
+    // Students and staff only send small pictures, which go through /api/upload/supabase where the content itself is checked
+    if (signedIn.role === "student" || isStaffRole(signedIn.role)) {
+        return NextResponse.json({ error: "غير مصرح لك برفع الملفات في هذا القسم" }, { status: 403 })
     }
 
     // Role-based permissions
@@ -104,7 +114,10 @@ export async function POST(request: NextRequest) {
 
     // Validate file size
     const maxLimit = SIZE_LIMITS[rawFolder] || (10 * 1024 * 1024)
-    if (fileSize && Number(fileSize) > maxLimit) {
+    if (!(Number(fileSize) > 0)) {
+        return NextResponse.json({ error: "حجم الملف غير معروف" }, { status: 400 })
+    }
+    if (Number(fileSize) > maxLimit) {
         const mb = Math.round(maxLimit / (1024 * 1024))
         return NextResponse.json({ 
             error: `حجم الملف يتجاوز الحد الأقصى (${mb} ميجابايت)` 

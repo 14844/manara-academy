@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { adminAuth, adminDb } from "@/lib/firebase/admin";
 import { checkRateLimitAsync, getClientIp } from "@/lib/rate-limiter";
 import { logServerActivity } from "@/lib/server-activity-logger";
-import { recordSuccess } from "@/lib/login-lockout";
+import { clearAllLocks } from "@/lib/login-lockout";
 import { bookPasswordChange, cancelPasswordChange, changesThisMonth, limitText, markCounted, MAX_PASSWORD_CHANGES, settleFirebaseChange } from "@/lib/password-limit";
 
 /** Firebase checks the emailed code. Without newPassword it only validates it. */
@@ -60,7 +60,7 @@ export async function POST(request: Request) {
 
         // The owner is proven now: open our lock, and set the same password through the admin side,
         // which also lifts Firebase's own "too many attempts" pause so they can sign in at once.
-        await recordSuccess(check.email);
+        await clearAllLocks(check.email);
         await adminAuth.updateUser(account.uid, { password }).catch((e) => console.warn("reset: throttle lift failed", e?.code));
         await markCounted(account.uid);
         const profile = (await adminDb.collection("profiles").doc(account.uid).get()).data();

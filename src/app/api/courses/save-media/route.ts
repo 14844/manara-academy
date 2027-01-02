@@ -143,10 +143,10 @@ export async function POST(request: Request) {
 
         if (courseDetails && typeof courseDetails === "object") {
             if (typeof courseDetails.title === "string" && courseDetails.title.trim()) {
-                courseUpdates.title = courseDetails.title.trim();
+                courseUpdates.title = courseDetails.title.trim().slice(0, 200);
             }
             if (typeof courseDetails.description === "string") {
-                courseUpdates.description = courseDetails.description.trim();
+                courseUpdates.description = courseDetails.description.trim().slice(0, 5000);
             }
             if (typeof courseDetails.category === "string" && courseDetails.category.trim()) {
                 courseUpdates.category = courseDetails.category.trim();
@@ -158,7 +158,7 @@ export async function POST(request: Request) {
                 courseUpdates.thumbnail_url = courseDetails.thumbnail_url;
             }
             if (courseDetails.price !== undefined && !isNaN(Number(courseDetails.price))) {
-                const newPrice = Math.max(0, Number(courseDetails.price));
+                const newPrice = Math.min(100000, Math.max(0, Number(courseDetails.price)));
                 // Item 7: Use total_sales (real cumulative count, never decremented) for price guard
                 const totalSales = Math.max(Number(courseData?.total_sales || 0), Number(courseData?.students_count || 0));
                 // Allow price changes if admin or no real sales ever occurred

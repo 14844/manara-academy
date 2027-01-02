@@ -2,25 +2,8 @@ import { NextResponse } from "next/server";
 import { getServerAuth, logActor } from "@/lib/server-auth";
 import { adminAuth, adminDb } from "@/lib/firebase/admin";
 import { isStaffRole } from "@/lib/permissions";
+import { isOwnAvatarUrl } from "@/lib/media-security";
 import { errorText, logServerActivity } from "@/lib/server-activity-logger";
-
-/** Avatar must live in platform storage (same allowlist as PUT /api/profile/me). */
-function isAllowedAvatarUrl(avatarUrl: string): boolean {
-    if (avatarUrl.startsWith("avatars/") || avatarUrl.startsWith("/api/storage/")) return true;
-    try {
-        if (avatarUrl.startsWith("http://") || avatarUrl.startsWith("https://")) {
-            const hostname = new URL(avatarUrl).hostname.toLowerCase();
-            return (
-                hostname.endsWith(".supabase.co") ||
-                hostname === "manara-academy.b-cdn.net" ||
-                hostname === "storage.bunnycdn.com"
-            );
-        }
-    } catch {
-        return false;
-    }
-    return false;
-}
 
 export async function POST(request: Request) {
     const user = await getServerAuth(request);
@@ -112,7 +95,7 @@ export async function POST(request: Request) {
                     if (typeof avatarUrl !== "string" || avatarUrl.length > 500) {
                         return NextResponse.json({ error: "رابط الصورة غير صالح" }, { status: 400 });
                     }
-                    if (!isAllowedAvatarUrl(avatarUrl)) {
+                    if (!isOwnAvatarUrl(avatarUrl, user.uid)) {
                         return NextResponse.json({ error: "رابط الصورة الرمزية يجب أن يكون من مساحة تخزين المنصة فقط" }, { status: 400 });
                     }
                     publicUpdate.avatar_url = avatarUrl.trim();

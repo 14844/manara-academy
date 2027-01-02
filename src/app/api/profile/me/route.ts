@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { adminDb } from "@/lib/firebase/admin";
 import { getServerAuth, logActor, type ServerUser } from "@/lib/server-auth";
+import { isOwnAvatarUrl } from "@/lib/media-security";
 import { errorText, logServerActivity } from "@/lib/server-activity-logger";
 
 /**
@@ -96,31 +97,10 @@ export async function PUT(request: Request) {
 
         // Validate avatar_url: length limit and must belong strictly to platform storage
         if (avatar_url !== undefined && avatar_url !== "") {
-            if (typeof avatar_url !== "string" || avatar_url.length > 500) {
-                return NextResponse.json({ error: "رابط الصورة غير صالح" }, { status: 400 });
+            if (!isOwnAvatarUrl(avatar_url, user.uid)) {
+                return NextResponse.json({ error: "ارفع الصورة من المنصة نفسها" }, { status: 400 });
             }
-            const isStoragePath = avatar_url.startsWith("avatars/") || avatar_url.startsWith("/api/storage/");
-            let isAllowedDomain = false;
-            try {
-                if (avatar_url.startsWith("http://") || avatar_url.startsWith("https://")) {
-                    const parsed = new URL(avatar_url);
-                    const hostname = parsed.hostname.toLowerCase();
-                    if (
-                        hostname.endsWith(".supabase.co") ||
-                        hostname === "manara-academy.b-cdn.net" ||
-                        hostname === "storage.bunnycdn.com"
-                    ) {
-                        isAllowedDomain = true;
-                    }
-                }
-            } catch {
-                isAllowedDomain = false;
-            }
-
-            if (!isStoragePath && !isAllowedDomain) {
-                return NextResponse.json({ error: "رابط الصورة الرمزية يجب أن يكون من مساحة تخزين المنصة فقط" }, { status: 400 });
-            }
-            publicUpdate.avatar_url = avatar_url.trim();
+            publicUpdate.avatar_url = avatar_url;
         } else if (avatar_url === "") {
             publicUpdate.avatar_url = "";
         }

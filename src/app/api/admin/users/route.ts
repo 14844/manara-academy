@@ -1,7 +1,7 @@
 import { releaseMemberTickets, teamCol } from "@/lib/teacher-team";
 import { NextResponse } from "next/server";
 import { adminAuth, adminDb } from "@/lib/firebase/admin";
-import { activityLogRole, getServerAuth, isAccountActive, requirePermission, type ServerUser } from "@/lib/server-auth";
+import { activityLogRole, endedSessionId, getServerAuth, isAccountActive, requirePermission, type ServerUser } from "@/lib/server-auth";
 import { logServerActivity } from "@/lib/server-activity-logger";
 import { getRoleLabel, hasPermission, isBackofficeRole, STAFF_ROLES, type Permission, type UserRole } from "@/lib/permissions";
 // Redaction lives in a lib module: Next.js route files may only export HTTP handlers / route config.
@@ -70,7 +70,7 @@ async function handleSetRole(user: ServerUser, userId: string, newRole: unknown)
             }
 
             const currentStatus = typeof priv.status === "string" ? priv.status : "";
-            const privateUpdate: Record<string, any> = { active_session_id: null, updated_at: now };
+            const privateUpdate: Record<string, any> = { active_session_id: endedSessionId(), updated_at: now };
             if (isBackofficeRole(role) && (!currentStatus || currentStatus === "pending")) {
                 privateUpdate.status = "active";
                 statusChangedTo = "active";
@@ -265,7 +265,7 @@ export async function POST(request: Request) {
         if (action === "reset_devices") {
             await adminDb.doc(`profiles_private/${userId}`).set({
                 active_devices: [],
-                active_session_id: null,
+                active_session_id: endedSessionId(),
                 updated_at: now,
             }, { merge: true });
 

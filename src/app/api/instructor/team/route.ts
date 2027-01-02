@@ -8,7 +8,7 @@ import { getEffectivePlan } from "@/lib/plans";
 import { checkRateLimitAsync } from "@/lib/rate-limiter";
 import { logServerActivity } from "@/lib/server-activity-logger";
 import { logActor, logRouteFailure } from "@/lib/server-auth";
-import { recordSuccess } from "@/lib/login-lockout";
+import { clearAllLocks } from "@/lib/login-lockout";
 
 /** Paused accounts are kept, so cap how many one teacher can create in total. */
 const MAX_ACCOUNTS = 40;
@@ -178,7 +178,7 @@ async function password(user: TeacherUser, m: TeamMember, body: any, request: Re
         throw e;
     }
     await adminAuth.revokeRefreshTokens(m.uid); // signed out everywhere at once
-    await recordSuccess(m.email); // clears a lock caused by wrong passwords
+    await clearAllLocks(m.email); // clears a lock caused by wrong passwords
     await Promise.all([
         logTeacher(user, { dept: "team", action: "member_password", title: "باسورد جديد لعضو", description: `غيّر باسورد ${m.name}`, target_id: m.uid, target_name: m.name }, request),
         logPlatform(user, request, "team_member_password", "كلمة مرور جديدة لعضو في تيم مدرس", m),

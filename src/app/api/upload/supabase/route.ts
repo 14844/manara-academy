@@ -3,6 +3,7 @@ import { supabaseAdmin, SUPABASE_BUCKET, SUPABASE_PUBLIC_BUCKET } from "@/lib/su
 import { getActiveServerAuth, logAccessDenied, logActor, logRouteFailure } from "@/lib/server-auth"
 import { logServerActivity } from "@/lib/server-activity-logger"
 import { isStaffRole } from "@/lib/permissions"
+import { checkRateLimitAsync } from "@/lib/rate-limiter"
 import { hasDepartment, resolveTeacher } from "@/lib/teacher-auth"
 import { logTeacher } from "@/lib/teacher-log"
 import { checkCourseOwnership, detectImageMime, normalizeImageMime, withImageExtension } from "@/lib/media-security"
@@ -45,6 +46,12 @@ export async function POST(request: NextRequest) {
     }
     if (user.status === "blocked" || user.status === "suspended") {
         return NextResponse.json({ error: "الحساب موقوف، لا يمكنك رفع ملفات" }, { status: 403 })
+    }
+
+    // students and staff only send a receipt or a photo here; teachers build whole courses
+    const perHour = signedIn.role === "student" || isStaffRole(signedIn.role) ? 15 : 120
+    if (!(await checkRateLimitAsync(`upload_${signedIn.uid}`, perHour, 60 * 60)).success) {
+        return NextResponse.json({ error: "رفعت ملفات كتير، استنى شوية وكمّل" }, { status: 429 })
     }
 
     const { searchParams } = new URL(request.url)

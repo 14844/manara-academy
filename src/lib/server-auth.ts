@@ -1,4 +1,5 @@
 import { adminAuth, adminDb } from "@/lib/firebase/admin";
+import { randomBytes } from "crypto";
 import { cookies } from "next/headers";
 import { hasPermission, isBackofficeRole, isStaffRole, type Permission, type UserRole } from "@/lib/permissions";
 import type { ActivityLogInput } from "@/lib/activity-logger";
@@ -112,6 +113,9 @@ export interface ServerUser {
 export function activityLogRole(user: ServerUser): ActivityLogInput["user_role"] {
     return user.role as ActivityLogInput["user_role"];
 }
+
+/** Stored as active_session_id when a session is ended on purpose: no cookie can ever match it. */
+export const endedSessionId = () => `ended_${randomBytes(16).toString("hex")}`;
 
 export async function getServerAuth(request?: Request): Promise<ServerUser | null> {
     try {

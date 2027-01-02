@@ -2,7 +2,7 @@ import { after, NextResponse } from "next/server";
 import { adminAuth } from "@/lib/firebase/admin";
 import { checkRateLimitAsync, getClientIp } from "@/lib/rate-limiter";
 import { logServerActivity } from "@/lib/server-activity-logger";
-import { clearLockAfterReset, lockRemaining, lockText, recordFailure, recordSuccess } from "@/lib/login-lockout";
+import { clearLockAfterReset, lockRemaining, lockScope, lockText, recordFailure, recordSuccess } from "@/lib/login-lockout";
 import { settleFirebaseChange } from "@/lib/password-limit";
 
 /**
@@ -23,8 +23,9 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: "البريد الإلكتروني أو كلمة المرور غير صحيحة" }, { status: 400 });
     }
 
-    const remaining = await lockRemaining(email);
-    if (remaining > 0 && !(await clearLockAfterReset(email))) {
+    const scope = await lockScope(email, request);
+    const remaining = await lockRemaining(scope);
+    if (remaining > 0 && !(await clearLockAfterReset(email, scope))) {
         return NextResponse.json({ error: `الحساب مقفول مؤقتاً بسبب محاولات دخول غلط كتير. حاول تاني بعد ${lockText(remaining)}.`, locked: true }, { status: 423 });
     }
 
@@ -41,7 +42,7 @@ export async function POST(request: Request) {
     if (!res.ok) {
         const code = String(data?.error?.message || "");
         if (/INVALID_PASSWORD|EMAIL_NOT_FOUND|INVALID_LOGIN_CREDENTIALS|INVALID_EMAIL/.test(code)) {
-            const { lockedFor, left } = await recordFailure(email, ip);
+            const { lockedFor, left } = await recordFailure(scope, email, ip);
             await logServerActivity(
                 {
                     action: lockedFor ? "account_locked" : "user_login_failed",
@@ -65,7 +66,7 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: "حصل خطأ أثناء تسجيل الدخول" }, { status: 500 });
     }
 
-    await recordSuccess(email);
+    await recordSuccess(scope);
     after(() => settleFirebaseChange(String(data.localId), request).catch((e) => console.error("settle password change failed:", e)));
     const token = await adminAuth.createCustomToken(String(data.localId));
     return NextResponse.json({ token });

@@ -6,13 +6,7 @@ import {
     collection, 
     query, 
     getDocs, 
-    doc, 
-    addDoc, 
-    deleteDoc, 
-    updateDoc,
     orderBy, 
-    serverTimestamp,
-    where
 } from "firebase/firestore"
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
@@ -56,6 +50,13 @@ function CouponSourceBadge({ coupon }: { coupon: any }) {
             كوبون مدرس{coupon.instructor_name ? `: ${coupon.instructor_name}` : ""}
         </Badge>
     )
+}
+
+async function couponApi(body: Record<string, unknown>) {
+    const res = await fetch("/api/admin/coupons", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) throw new Error(data.error || "حصل خطأ، جرّب تاني")
+    return data
 }
 
 export default function AdminCouponsPage() {
@@ -125,39 +126,16 @@ export default function AdminCouponsPage() {
 
         setIsSaving(true)
         try {
-            // Check if code already exists
-            const existingQ = query(collection(db, "coupons"), where("code", "==", code.toUpperCase()))
-            const existingSnap = await getDocs(existingQ)
-            if (!existingSnap.empty) {
-                toast.error("هذا الكود مستخدم بالفعل")
-                setIsSaving(false)
-                return
-            }
-
-            const courseTitle = targetCourse === "all" ? "كافة الكورسات" : courses.find(c => c.id === targetCourse)?.title
-
-            const newCoupon = {
-                code: code.toUpperCase(),
-                discount_percent: percentNum,
-                max_uses: Number(maxUses) || 100,
-                course_id: targetCourse,
-                course_title: courseTitle,
-                active: true,
-                usage_count: 0,
-                created_at: new Date().toISOString()
-            }
-
-            const docRef = await addDoc(collection(db, "coupons"), newCoupon)
-            setCoupons([{ id: docRef.id, ...newCoupon }, ...coupons])
-            
-            toast.success("تم إنشاء الكوبون بنجاح")
+            const { coupon } = await couponApi({ action: "create", code, percent: percentNum, maxUses, courseId: targetCourse })
+            setCoupons([coupon, ...coupons])
+            if (coupon.needs_admin) toast.info("الكوبون اتحفظ ومتوقف. صاحب المنصة لازم يشغّله لأنه ممكن يخسّر المنصة")
+            else toast.success("تم إنشاء الكوبون بنجاح")
             setCode("")
             setDiscountPercent("")
             setMaxUses("100")
             setTargetCourse("all")
-        } catch (error) {
-            console.error("Error adding coupon:", error)
-            toast.error("حدث خطأ أثناء حفظ الكوبون")
+        } catch (error: any) {
+            toast.error(error.message)
         } finally {
             setIsSaving(false)
         }
@@ -165,14 +143,11 @@ export default function AdminCouponsPage() {
 
     const handleToggleActive = async (id: string, currentStatus: boolean) => {
         try {
-            await updateDoc(doc(db, "coupons", id), {
-                active: !currentStatus
-            })
-            setCoupons(coupons.map(c => c.id === id ? { ...c, active: !currentStatus } : c))
+            await couponApi({ action: currentStatus ? "off" : "on", id })
+            setCoupons(coupons.map(c => c.id === id ? { ...c, active: !currentStatus, needs_admin: false } : c))
             toast.success(currentStatus ? "تم تعطيل الكوبون" : "تم تفعيل الكوبون")
-        } catch (error) {
-            console.error("Error toggling status:", error)
-            toast.error("حدث خطأ أثناء تغيير حالة الكوبون")
+        } catch (error: any) {
+            toast.error(error.message)
         }
     }
 
@@ -180,12 +155,11 @@ export default function AdminCouponsPage() {
         if (!confirm(`هل أنت متأكد من حذف الكوبون ${codeText}؟`)) return
 
         try {
-            await deleteDoc(doc(db, "coupons", id))
+            await couponApi({ action: "delete", id })
             setCoupons(coupons.filter(c => c.id !== id))
             toast.success("تم حذف الكوبون بنجاح")
-        } catch (error) {
-            console.error("Error deleting coupon:", error)
-            toast.error("حدث خطأ أثناء حذف الكوبون")
+        } catch (error: any) {
+            toast.error(error.message)
         }
     }
 
@@ -362,7 +336,7 @@ export default function AdminCouponsPage() {
                                                         <div className="flex flex-wrap items-center gap-2">
                                                             <h3 className="text-lg font-black tracking-widest font-mono text-primary">{coupon.code}</h3>
                                                             <Badge variant={coupon.active ? "default" : "secondary"} className="text-[10px]">
-                                                                {coupon.active ? "نشط" : "معطل"}
+                                                                {coupon.active ? "نشط" : coupon.needs_admin ? "مستني صاحب المنصة" : "معطل"}
                                                             </Badge>
                                                             <CouponSourceBadge coupon={coupon} />
                                                         </div>

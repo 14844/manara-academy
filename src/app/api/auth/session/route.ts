@@ -5,10 +5,10 @@ import { FieldValue } from "firebase-admin/firestore";
 import crypto from "crypto";
 import { errorText, logServerActivity } from "@/lib/server-activity-logger";
 import { isBackofficeRole } from "@/lib/permissions";
-import { getServerAuth, logActor } from "@/lib/server-auth";
+import { endedSessionId, getServerAuth, logActor } from "@/lib/server-auth";
 import { computeDeviceBinding } from "@/lib/device-binding";
 import type { ActivityLogInput } from "@/lib/activity-logger";
-import { lockRemaining, lockText } from "@/lib/login-lockout";
+import { lockRemaining, lockScope, lockText, trustBrowser, TRUST_COOKIE } from "@/lib/login-lockout";
 
 export async function POST(request: Request) {
     let body: any = {};
@@ -53,7 +53,7 @@ export async function POST(request: Request) {
         const uid = decoded.uid;
         // A locked account can't open a session even if the password was guessed through Firebase directly
         if (decoded.email) {
-            const remaining = await lockRemaining(decoded.email);
+            const remaining = await lockRemaining(await lockScope(decoded.email, request));
             if (remaining > 0) {
                 return NextResponse.json({ error: `الحساب مقفول مؤقتاً بسبب محاولات دخول غلط كتير. حاول تاني بعد ${lockText(remaining)}.` }, { status: 423 });
             }
@@ -142,6 +142,12 @@ export async function POST(request: Request) {
             path: '/',
         });
 
+        // This browser proved it belongs to the account: a stranger's wrong passwords no longer lock it
+        if (decoded.email) {
+            const token = await trustBrowser(decoded.email, request).catch(() => "");
+            if (token) cookieStore.set(TRUST_COOKIE, token, { maxAge: 60 * 60 * 24 * 365, httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax', path: '/api/auth' });
+        }
+
         await logServerActivity({
             action: "user_login_success",
             category: "auth",
@@ -198,6 +204,16 @@ export async function POST(request: Request) {
 export async function DELETE(request: Request) {
     // Resolve who is logging out BEFORE the cookies are removed
     const user = await getServerAuth(request).catch(() => null);
+
+    // End the session on the server too, so a copied cookie stops working. Skipped if a newer login already took over.
+    // (Tokens are not revoked here: that moves tokensValidAfterTime, which we read as "the password changed".)
+    if (user) {
+        const ref = adminDb.collection("profiles_private").doc(user.uid);
+        const mine = user.profile?.active_session_id;
+        await adminDb.runTransaction(async (t) => {
+            if (mine && (await t.get(ref)).data()?.active_session_id === mine) t.update(ref, { active_session_id: endedSessionId() });
+        }).catch((e) => console.error("end session failed:", e));
+    }
 
     const cookieStore = await cookies();
     cookieStore.delete('session');

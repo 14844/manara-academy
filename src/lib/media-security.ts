@@ -108,6 +108,19 @@ export function extractStoragePath(raw: string, bucket: string): string | null {
     return str;
 }
 
+/** A profile photo may only be one this same account uploaded: no outside links (they would track whoever sees it). */
+export function isOwnAvatarUrl(url: unknown, uid: string): url is string {
+    if (typeof url !== "string" || url.length > 500) return false;
+    const m = url.match(/^\/api\/storage\/avatar\?path=([^&#]+)$/);
+    if (!m) return false;
+    try {
+        const path = decodeURIComponent(m[1]);
+        return path.startsWith(`avatars/avatar_${uid}_`) && /^avatars\/[A-Za-z0-9._-]+$/.test(path) && !path.includes("..");
+    } catch {
+        return false;
+    }
+}
+
 /** True if the storage path belongs to the given course's folders. */
 export function isCourseScopedPath(path: string, courseId: string): boolean {
     if (!path || !courseId || !/^[\w-]+$/.test(courseId)) return false;

@@ -3,6 +3,7 @@ import { adminAuth, adminDb } from "@/lib/firebase/admin";
 import { DEFAULT_PLAN_ID } from "@/lib/plans";
 import { TERMS_VERSION } from "@/lib/teacher-agreement";
 import { computeDeviceBinding } from "@/lib/device-binding";
+import { checkRateLimitAsync, getClientIp } from "@/lib/rate-limiter";
 import { errorText, logServerActivity } from "@/lib/server-activity-logger";
 import { HEARD_FROM, STUDENT_RANGES } from "@/lib/instructor-onboarding";
 import { GOVERNORATES, GRADES, STUDENT_HEARD_FROM, SUBJECTS, TEACHING_MODES } from "@/lib/signup-options";
@@ -12,6 +13,10 @@ export async function POST(request: Request) {
     let actorEmail = "";
     let actorName = "زائر";
     try {
+        // generous: a whole school can share one address
+        if (!(await checkRateLimitAsync(`signup_${getClientIp(request)}`, 40, 60 * 60)).success) {
+            return NextResponse.json({ error: "تسجيلات كتير من نفس المكان. استنى شوية وحاول تاني." }, { status: 429 });
+        }
         const body = await request.json();
         const {
             idToken,
@@ -31,6 +36,14 @@ export async function POST(request: Request) {
             deviceId,
             acceptTerms,
         } = body;
+        const isPhone = (v: unknown) => typeof v === "string" && v.length <= 20 && /^[+\d][\d\s-]*$/.test(v);
+        if (
+            typeof fullName !== "string" || fullName.trim().length < 2 || fullName.length > 100 ||
+            (phone && !isPhone(phone)) || (parentPhone && !isPhone(parentPhone)) ||
+            (gradeLevel && (typeof gradeLevel !== "string" || gradeLevel.length > 100))
+        ) {
+            return NextResponse.json({ error: "راجع الاسم ورقم التليفون" }, { status: 400 });
+        }
         const pick = (v: unknown, list: readonly { id: string }[]) => (typeof v === "string" && list.some((x) => x.id === v) ? v : null);
 
         if (!idToken) {

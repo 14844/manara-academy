@@ -12,8 +12,7 @@ import {
     DialogFooter,
 } from "@/components/ui/dialog"
 import { toast } from "sonner"
-import { auth, db } from "@/lib/firebase/config"
-import { doc, updateDoc } from "firebase/firestore"
+import { auth } from "@/lib/firebase/config"
 
 interface AvatarCropUploaderProps {
     currentAvatarUrl?: string | null
@@ -216,20 +215,12 @@ export function AvatarCropUploader({
 
             const publicAvatarUrl = uploadData.url
 
-            // Update user profile in Firestore
-            try {
-                await updateDoc(doc(db, "profiles", user.uid), {
-                    avatar_url: publicAvatarUrl,
-                    updated_at: new Date().toISOString(),
-                })
-            } catch (fsErr) {
-                // Fallback to API endpoint
-                await fetch("/api/profile/me", {
-                    method: "PUT",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ avatar_url: publicAvatarUrl }),
-                })
-            }
+            const saved = await fetch("/api/profile/me", {
+                method: "PUT",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ avatar_url: publicAvatarUrl }),
+            })
+            if (!saved.ok) throw new Error((await saved.json().catch(() => ({}))).error || "الصورة اترفعت بس ما اتحفظتش، جرّب تاني")
 
             setAvatarUrl(publicAvatarUrl)
             onAvatarUpdated?.(publicAvatarUrl)
